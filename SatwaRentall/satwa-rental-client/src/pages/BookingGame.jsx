@@ -1,177 +1,215 @@
-import React, { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import React, { useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { removeCartItem } from "../utils/cartStorage";
 
 const API = import.meta.env.VITE_API_URL;
 
+function getToday() {
+  const today = new Date();
+  const offset = today.getTimezoneOffset();
+  return new Date(today.getTime() - offset * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function countRentalDays(startDate, endDate) {
+  if (!startDate || !endDate || endDate < startDate) return 0;
+  const start = new Date(`${startDate}T00:00:00`);
+  const end = new Date(`${endDate}T00:00:00`);
+  return Math.floor((end - start) / 86400000) + 1;
+}
+
 export default function BookingGame() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { token, user } = useAuth();
+
   const [account, setAccount] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [tanggalMulai, setTanggalMulai] = useState("");
   const [tanggalSelesai, setTanggalSelesai] = useState("");
-  const [totalHarga, setTotalHarga] = useState(0);
+  const [pickupLocation, setPickupLocation] = useState("");
+  const [dropoffLocation, setDropoffLocation] = useState("");
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch(`${API}/api/game-accounts/${id}`)
-      .then((r) => r.json())
-      .then((data) => setAccount(data))
-      .catch((err) => console.error("Gagal ambil akun game:", err));
+    let active = true;
+
+    async function loadAccount() {
+      try {
+        const response = await fetch(`${API}/api/game-accounts/${id}`);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.msg || "Gagal mengambil data akun game.");
+        if (active) setAccount(data);
+      } catch (err) {
+        if (active) setError(err.message || "Gagal mengambil data akun game.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadAccount();
+    return () => {
+      active = false;
+    };
   }, [id]);
 
-  useEffect(() => {
-    if (!account || !tanggalMulai || !tanggalSelesai) return;
+  const rentalDays = useMemo(
+    () => countRentalDays(tanggalMulai, tanggalSelesai),
+    [tanggalMulai, tanggalSelesai]
+  );
+  const totalHarga = rentalDays * Number(account?.price_per_day || 0);
 
-    const start = new Date(tanggalMulai);
-    const end = new Date(tanggalSelesai);
+  const specs =
+    typeof account?.specification === "string"
+      ? account.specification.split(/,|\n|;/).map((item) => item.trim()).filter(Boolean)
+      : account?.specification || [];
 
-    if (end < start) {
-      setTotalHarga(0);
+  async function handleBooking(event) {
+    event.preventDefault();
+    setError("");
+
+    if (!tanggalMulai || !tanggalSelesai || !pickupLocation.trim() || !dropoffLocation.trim()) {
+      setError("Tanggal mulai, tanggal selesai, lokasi pengambilan, dan lokasi pengembalian wajib diisi.");
+      return;
+    }
+    if (tanggalMulai < getToday()) {
+      setError("Tanggal mulai tidak boleh sebelum hari ini.");
+      return;
+    }
+    if (tanggalSelesai < tanggalMulai) {
+      setError("Tanggal selesai tidak boleh lebih awal dari tanggal mulai.");
       return;
     }
 
-    const days = Math.ceil((end - start) / (1000 * 60 * 60 * 24)) + 1;
-    setTotalHarga(days * account.price_per_day);
-  }, [tanggalMulai, tanggalSelesai, account]);
-
-  if (!account) {
-    return <p className="pt-24 text-center text-lg text-stone-400">Memuat data akun game...</p>;
-  }
-
-  const specs =
-    typeof account.specification === "string"
-      ? account.specification
-          .split(/,|\n|;/)
-          .map((s) => s.trim())
-          .filter((s) => s.length > 0)
-      : account.specification || [];
-
-  const handleBooking = async () => {
-    if (!tanggalMulai || !tanggalSelesai) return alert("Isi tanggal mulai dan selesai.");
-
-    const payload = {
-      game_account_id: account.id,
-      start_date: tanggalMulai,
-      end_date: tanggalSelesai,
-    };
-
+    setSubmitting(true);
     try {
-      const res = await fetch(`${API}/api/bookings`, {
+      const response = await fetch(`${API}/api/bookings`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          game_account_id: account.id,
+          start_date: tanggalMulai,
+          end_date: tanggalSelesai,
+          pickup_location: pickupLocation.trim(),
+          dropoff_location: dropoffLocation.trim(),
+        }),
       });
 
-      const data = await res.json();
-      if (!res.ok) return alert(data.msg || "Gagal membuat booking.");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.msg || "Gagal membuat pemesanan.");
+      if (!data.booking?.id) throw new Error("Pemesanan berhasil dikirim, tetapi ID booking tidak ditemukan.");
 
       try {
-        removeCartItem(user.id, "game_account", id, { oneUnit: true });
-      } catch (error) {
-        console.warn("Keranjang gagal diperbarui setelah pemesanan.", error);
+        if (user?.id != null) removeCartItem(user.id, "game_account", id, { oneUnit: true });
+      } catch (cartError) {
+        console.warn("Keranjang gagal diperbarui setelah pemesanan.", cartError);
       }
+
       navigate(`/payment?bookingId=${data.booking.id}`);
     } catch (err) {
-      console.error(err);
-      alert("Server error saat membuat booking.");
+      setError(err.message || "Terjadi kesalahan saat membuat pemesanan.");
+    } finally {
+      setSubmitting(false);
     }
-  };
+  }
+
+  if (loading) {
+    return <p className="pt-28 text-center text-stone-300">Memuat data akun game...</p>;
+  }
+
+  if (!account) {
+    return (
+      <main className="min-h-screen bg-stone-950 px-6 pt-28 text-center text-stone-200">
+        <p>{error || "Akun game tidak ditemukan."}</p>
+        <button onClick={() => navigate("/game-accounts")} className="mt-5 rounded-xl bg-amber-500 px-5 py-3 font-bold text-stone-950">
+          Kembali ke Katalog
+        </button>
+      </main>
+    );
+  }
 
   return (
-    <div className="pt-24 pb-16 container mx-auto px-6">
-      <h1 className="text-3xl font-bold mb-6 text-center text-amber-500">Form Sewa Akun Game</h1>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
-        <div className="bg-stone-800 shadow-xl border border-stone-700 rounded-3xl p-8">
-          <h2 className="text-xl font-bold mb-6 text-stone-100 border-b border-stone-700 pb-2">Akun Game Dipilih</h2>
-
-          <div className="w-full flex justify-center">
-            <img
-              src={account.image_url || "https://placehold.co/340x230/1a1a2e/e94560?text=Game+Account"}
-              alt={account.name}
-              className="rounded-lg object-cover shadow-md"
-              style={{
-                width: "340px",
-                height: "230px",
-                objectFit: "cover",
-              }}
-            />
-          </div>
-
-          <h3 className="text-2xl font-bold mt-6 text-stone-100">{account.name}</h3>
-          <p className="text-amber-500 font-bold">{account.game}</p>
-          {account.description && (
-            <p className="text-stone-400 text-sm mt-1">{account.description}</p>
-          )}
-          <p className="text-amber-500 font-extrabold text-xl mt-2">
-            Rp {Number(account.price_per_day).toLocaleString()}/hari
-          </p>
-
-          {specs.length > 0 && (
-            <div className="mt-6">
-              <h4 className="font-bold mb-2 text-stone-200">Detail Akun:</h4>
-              <ul className="list-disc ml-5 text-stone-400 space-y-1">
-                {specs.map((sp, i) => (
-                  <li key={i}>{sp}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+    <main className="min-h-screen bg-stone-950 px-4 pb-16 pt-28 text-stone-100 sm:px-6">
+      <div className="mx-auto max-w-6xl">
+        <div className="mb-8 text-center">
+          <p className="text-sm font-semibold uppercase tracking-[0.2em] text-amber-500">SatwaRentall · Checkout</p>
+          <h1 className="mt-2 text-3xl font-bold sm:text-4xl">Form Sewa Akun Game</h1>
+          <p className="mt-2 text-stone-400">Lengkapi jadwal dan lokasi sebelum melanjutkan ke pembayaran QRIS.</p>
         </div>
 
-        <div className="bg-stone-800 shadow-xl border border-stone-700 rounded-3xl p-8">
-          <h2 className="text-xl font-bold mb-6 text-stone-100 border-b border-stone-700 pb-2">Isi Data Pemesanan</h2>
-
-          <div className="mb-5">
-            <label className="font-semibold block mb-2 text-stone-300">Tanggal Mulai</label>
-            <input
-              type="date"
-              className="border border-stone-700 bg-stone-900 text-stone-200 p-3 w-full rounded-xl focus:ring-2 focus:ring-amber-500 outline-none transition"
-              value={tanggalMulai}
-              onChange={(e) => setTanggalMulai(e.target.value)}
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+          <section className="rounded-3xl border border-stone-800 bg-stone-900 p-6 sm:p-8">
+            <h2 className="mb-5 border-b border-stone-800 pb-4 text-xl font-bold">Akun Game Dipilih</h2>
+            <img
+              src={account.image_url || "https://placehold.co/700x460/292524/f5f5f4?text=Game+Account"}
+              alt={account.name}
+              className="h-64 w-full rounded-2xl object-cover"
             />
-          </div>
-
-          <div className="mb-6">
-            <label className="font-semibold block mb-2 text-stone-300">Tanggal Selesai</label>
-            <input
-              type="date"
-              className="border border-stone-700 bg-stone-900 text-stone-200 p-3 w-full rounded-xl focus:ring-2 focus:ring-amber-500 outline-none transition"
-              value={tanggalSelesai}
-              onChange={(e) => setTanggalSelesai(e.target.value)}
-            />
-          </div>
-
-          <div className="mt-8 p-6 bg-stone-900 border border-stone-700 rounded-2xl">
-            <h3 className="font-bold text-lg mb-4 text-stone-200">Ringkasan Pemesanan</h3>
-
-            <div className="space-y-2 text-stone-400">
-              <p><strong className="text-stone-300">Akun Game:</strong> {account.name}</p>
-              <p><strong className="text-stone-300">Game:</strong> {account.game}</p>
-              <p><strong className="text-stone-300">Tanggal:</strong> {tanggalMulai || "-"} sampai {tanggalSelesai || "-"}</p>
-              <p><strong className="text-stone-300">Harga/Hari:</strong> Rp {Number(account.price_per_day).toLocaleString()}</p>
-            </div>
-
-            <hr className="my-4 border-stone-700" />
-
-            <p className="text-2xl font-bold text-amber-500">
-              Total: Rp {totalHarga.toLocaleString()}
+            <h3 className="mt-5 text-2xl font-bold">{account.name}</h3>
+            <p className="mt-1 text-amber-500">{account.game || "Akun Game"}</p>
+            {account.description && <p className="mt-2 text-sm text-stone-400">{account.description}</p>}
+            <p className="mt-3 text-xl font-bold text-amber-500">
+              Rp {Number(account.price_per_day || 0).toLocaleString("id-ID")} / hari
             </p>
-          </div>
+            {specs.length > 0 && (
+              <div className="mt-6">
+                <h4 className="mb-2 font-semibold">Detail Akun</h4>
+                <ul className="list-inside list-disc space-y-1 text-sm text-stone-400">
+                  {specs.map((spec, index) => <li key={`${spec}-${index}`}>{spec}</li>)}
+                </ul>
+              </div>
+            )}
+          </section>
 
-          <button
-            onClick={handleBooking}
-            className="mt-6 w-full bg-amber-600 text-stone-900 font-bold py-4 rounded-xl hover:bg-amber-500 transition shadow-lg"
-          >
-            Konfirmasi Pesanan
-          </button>
+          <section className="rounded-3xl border border-stone-800 bg-stone-900 p-6 sm:p-8">
+            <h2 className="mb-6 border-b border-stone-800 pb-4 text-xl font-bold">Data Pemesanan</h2>
+            <form onSubmit={handleBooking} noValidate className="space-y-5">
+              <div>
+                <label htmlFor="start-date" className="mb-2 block text-sm font-semibold text-stone-300">Tanggal Mulai <span className="text-red-400">*</span></label>
+                <input id="start-date" type="date" min={getToday()} required value={tanggalMulai} onChange={(e) => setTanggalMulai(e.target.value)} className="w-full rounded-xl border border-stone-700 bg-stone-950 p-3 text-stone-100 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20" />
+              </div>
+              <div>
+                <label htmlFor="end-date" className="mb-2 block text-sm font-semibold text-stone-300">Tanggal Selesai <span className="text-red-400">*</span></label>
+                <input id="end-date" type="date" min={tanggalMulai || getToday()} required value={tanggalSelesai} onChange={(e) => setTanggalSelesai(e.target.value)} className="w-full rounded-xl border border-stone-700 bg-stone-950 p-3 text-stone-100 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20" />
+              </div>
+              <div>
+                <label htmlFor="pickup-location" className="mb-2 block text-sm font-semibold text-stone-300">Lokasi Pengambilan <span className="text-red-400">*</span></label>
+                <textarea id="pickup-location" required rows={2} value={pickupLocation} onChange={(e) => setPickupLocation(e.target.value)} placeholder="Masukkan alamat/lokasi pengambilan akun" className="w-full resize-y rounded-xl border border-stone-700 bg-stone-950 p-3 text-stone-100 outline-none placeholder:text-stone-600 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20" />
+              </div>
+              <div>
+                <label htmlFor="dropoff-location" className="mb-2 block text-sm font-semibold text-stone-300">Lokasi Pengembalian <span className="text-red-400">*</span></label>
+                <textarea id="dropoff-location" required rows={2} value={dropoffLocation} onChange={(e) => setDropoffLocation(e.target.value)} placeholder="Masukkan alamat/lokasi pengembalian akun" className="w-full resize-y rounded-xl border border-stone-700 bg-stone-950 p-3 text-stone-100 outline-none placeholder:text-stone-600 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20" />
+              </div>
+
+              <div className="rounded-2xl border border-stone-700 bg-stone-950 p-5">
+                <h3 className="mb-3 font-bold">Ringkasan Pemesanan</h3>
+                <div className="space-y-2 text-sm text-stone-400">
+                  <p><span className="text-stone-200">Akun:</span> {account.name}</p>
+                  <p><span className="text-stone-200">Game:</span> {account.game || "—"}</p>
+                  <p><span className="text-stone-200">Tanggal:</span> {tanggalMulai || "—"} sampai {tanggalSelesai || "—"}</p>
+                  <p><span className="text-stone-200">Durasi:</span> {rentalDays || 0} hari</p>
+                  <p><span className="text-stone-200">Pengambilan:</span> {pickupLocation.trim() || "—"}</p>
+                  <p><span className="text-stone-200">Pengembalian:</span> {dropoffLocation.trim() || "—"}</p>
+                </div>
+                <div className="mt-4 border-t border-stone-800 pt-4">
+                  <p className="text-sm text-stone-400">Estimasi total</p>
+                  <p className="text-2xl font-extrabold text-amber-500">Rp {totalHarga.toLocaleString("id-ID")}</p>
+                  <p className="mt-1 text-xs text-stone-500">Total akhir dihitung dan divalidasi oleh server.</p>
+                </div>
+              </div>
+
+              {error && <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
+              <button type="submit" disabled={submitting} className="w-full rounded-xl bg-amber-500 px-5 py-4 font-bold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60">
+                {submitting ? "Memproses..." : "Lanjut ke Pembayaran QRIS"}
+              </button>
+            </form>
+          </section>
         </div>
       </div>
-    </div>
+    </main>
   );
 }
