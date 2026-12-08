@@ -119,7 +119,97 @@ Iterasi 2, semua PR wajib memakai awalan pesan yang seragam dan minimal
 
 ## v1.0-iter2 (Iterasi 2)
 
-_Belum dirilis._
+**Tanggal rilis:** 8 Desember 2026
+**Fokus:** Alur sewa dari katalog sampai keranjang dan perhitungan harga di server.
+
+### Ringkasan
+
+Iterasi 2 menyambungkan katalog dengan proses sewa: pengguna dapat menambah
+kendaraan/akun game ke keranjang, lalu melanjutkan ke form sewa. Harga total
+kini dihitung di server agar tidak bisa dimanipulasi dari browser, dan pesanan
+yang bentrok jadwal ditolak. Seluruh Pull Request Iterasi 2 sudah digabung ke
+`main` sebelum tag ini dibuat.
+
+### Perubahan
+
+1. **Keranjang belanja sederhana (`localStorage`)**
+   - Menambahkan `Cart.jsx`, `cartStorage.js`, dan `AddToCart.jsx`.
+   - Tombol "Tambah ke Keranjang" tersedia di halaman detail kendaraan dan
+     akun game, dengan indikator jumlah item di navigasi.
+   - Keranjang tetap tersimpan saat halaman dimuat ulang.
+2. **Perhitungan `total_price` di sisi server**
+   - Backend menghitung total dari `price_per_day` x jumlah hari dan
+     mengabaikan nilai `total_price` yang dikirim klien.
+   - Checkout mengirim daftar item dan tanggal, bukan harga dari browser.
+3. **Cek bentrok jadwal dan stok**
+   - Menambahkan `bookingAvailability.js` dan endpoint pengecekan
+     ketersediaan.
+   - `POST /api/bookings` menolak pesanan yang beririsan tanggalnya dengan
+     status HTTP 409.
+   - Dilengkapi unit test `bookingConflict.test.js` dan dokumen kontrak API
+     `BOOKING_CONFLICT_INTEGRATION.md`.
+4. **Perapian alur Katalog → Keranjang → Form Sewa**
+   - Tombol checkout menolak proses jika keranjang kosong.
+   - Halaman booking kendaraan dan akun game memakai data keranjang.
+5. **Uji integrasi langsung ke Supabase**
+   - `test_api.txt` ditambah 6 skenario Iterasi 2 (`IT2-01` s.d. `IT2-06`)
+     dengan verifikasi langsung ke database tim.
+
+### Pull Request Iterasi 2
+
+| PR | Judul | Penulis | Review | Status |
+|----|-------|---------|--------|--------|
+| #16 | feat: tambah validasi bentrok jadwal dan stok booking di backend (TC-02) | El Fahreza Sufi | Approved | Merged |
+| #17 | feat: tambah fitur keranjang pada detail kendaraan dan akun game | Michael Garcia Ginting | Approved | Merged |
+| #18 | Feat/keranjang dan harga sewa | Blessly Silaban | Belum ada review tercatat | Merged |
+| #19 | feat: implement iteration 2 frontend cart flow | M. Abid Alfakhri Seniawan | Approved | Merged |
+| #20 | test/uji-integrasi-iter2 | Juan Carlos Simanungkalit | Approved | Merged |
+
+### Hasil Pengujian Integrasi (`test_api.txt`)
+
+| Skenario | Keterangan | Hasil |
+|----------|------------|-------|
+| IT2-01 | Keranjang kendaraan sampai tersimpan di Supabase | Lulus |
+| IT2-02 | Keranjang akun game sampai tersimpan di Supabase | Lulus |
+| IT2-03 | Nilai harga dari klien diabaikan saat simpan ke Supabase | Lulus |
+| IT2-04 | Keranjang kosong ditolak | Lulus |
+| IT2-05 | Cek bentrok terhadap pesanan yang sudah tersimpan | Lulus |
+| IT2-06 | Pesanan tersimpan muncul di riwayat pengguna | Gagal |
+
+**Rekap Iterasi 2: 6 skenario, 5 lulus, 1 gagal (83,3%).**
+
+Penyebab `IT2-06` gagal adalah Issue #5 (`PGRST200`: relasi `bookings` ke
+`game_accounts` tidak ditemukan pada schema cache Supabase), bukan karena
+fitur keranjang. Perbaikan relasi/Supabase perlu diselesaikan pada Iterasi 3
+atau 4.
+
+### Status Bug
+
+Seluruh 9 Issue dari Iterasi 1 masih berstatus **Open** di GitHub. Secara
+fungsional, Issue #8 (manipulasi harga) dan #10 (sewa ganda) sudah ditangani
+oleh perubahan Iterasi 2, tetapi Issue belum ditutup. QA perlu memverifikasi
+ulang lalu menutup Issue yang sudah terbukti beres.
+
+### Audit Format Commit & Pull Request (tugas QA)
+
+- **Commit:** 7 dari 8 commit Iterasi 2 sudah memakai awalan `feat:`, `fix:`,
+  `docs:`, atau `test:`. Satu commit (`test/uji-integrasi-iter2`) masih
+  memakai gaya nama branch.
+- **PR:** 3 dari 5 judul PR sudah memakai awalan yang benar (#16, #17, #19).
+  PR #18 dan #20 masih memakai gaya nama branch.
+- **Review:** PR #16, #17, #19, dan #20 sudah mendapat minimal 1 review
+  (Approved). PR #18 digabung tanpa review tercatat.
+- **Kesimpulan:** alur keranjang dan harga di server berjalan, tetapi
+  konsistensi judul PR/commit dan review PR #18 perlu diperbaiki pada
+  Iterasi 3.
+
+### Rencana Iterasi 3
+
+- Memperjelas alur checkout, pembayaran QRIS, dan riwayat pesanan.
+- Memperbaiki relasi Supabase penyebab Issue #5 agar riwayat pesanan dan log
+  admin berfungsi.
+- Menjalankan 6 skenario uji checkout (`TC-01` s.d. `TC-06`).
+- Melakukan tes keamanan dasar dan menutup Issue yang sudah beres.
 
 ---
 
