@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useNavigate } from "react-router-dom";
 
@@ -47,6 +47,11 @@ export default function Admin() {
   // ==========================
   const [logs, setLogs] = useState([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
+  const [logsError, setLogsError] = useState("");
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [verifying, setVerifying] = useState(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const verificationLock = useRef(false);
 
   // ==========================
   // FETCH FUNCTIONS
@@ -71,26 +76,27 @@ export default function Admin() {
     }
   };
 
-  const loadLogs = async () => {
-    setLoadingLogs(true);
+  const loadLogs = async (silent = false, signal) => {
+    if (!silent) setLoadingLogs(true);
     try {
       const res = await fetch(`${API}/api/bookings/all`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
+        signal
       });
-      if (!res.ok) {
-        const text = await res.text();
-        console.error("Failed load logs:", res.status, text);
-        setLogs([]);
-        setLoadingLogs(false);
-        return;
-      }
+      if (!res.ok) throw new Error(`Failed load logs: ${res.status}`);
       const data = await res.json();
-      setLogs(data || []);
+      if (!Array.isArray(data)) throw new Error("Invalid booking data");
+      if (!signal?.aborted) {
+        setLogs(data);
+        setLogsError("");
+        setLastUpdated(new Date());
+      }
     } catch (err) {
+      if (signal?.aborted) return;
+      setLogsError("Gagal memuat data transaksi. Silakan coba lagi.");
       console.error("Load logs error:", err);
-      setLogs([]);
     } finally {
-      setLoadingLogs(false);
+      if (!silent && !signal?.aborted) setLoadingLogs(false);
     }
   };
 
@@ -105,9 +111,29 @@ export default function Admin() {
     }
     loadVehicles();
     loadGameAccounts();
-    loadLogs();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
+
+  // ==========================
+  // AUTO REFRESH LOG TRANSAKSI
+  // ==========================
+  useEffect(() => {
+    if (!user || user.role !== "admin" || !token || activeTab !== "logs") return;
+    const controller = new AbortController();
+    let timer;
+    const refresh = async (silent = false) => {
+      await loadLogs(silent, controller.signal);
+      if (!controller.signal.aborted) {
+        timer = setTimeout(() => refresh(true), 5000);
+      }
+    };
+    refresh();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, user, token, refreshKey]);
 
   // ==========================
   // BARANG CRUD
@@ -269,7 +295,10 @@ export default function Admin() {
   // ADMIN ACTIONS ON BOOKINGS
   // ==========================
   const markPaid = async (bookingId) => {
-    if (!confirm("Tandai pembayaran sebagai LUNAS untuk booking ini?")) return;
+    if (verificationLock.current || logsError || !token || user?.role !== "admin") return;
+    if (!confirm("Pastikan pembayaran sudah diterima. Tandai sebagai LUNAS?")) return;
+    verificationLock.current = true;
+    setVerifying(bookingId);
     try {
       const res = await fetch(`${API}/api/bookings/${bookingId}/pay`, {
         method: "PATCH",
@@ -277,39 +306,26 @@ export default function Admin() {
         body: JSON.stringify({ set_status_to: "paid", payment_method: "admin_verify" })
       });
       if (!res.ok) {
-        const text = await res.text();
-        console.error("markPaid failed:", res.status, text);
-        alert("Gagal menandai lunas. Cek console.");
+        console.error("markPaid failed:", res.status, await res.text());
+        alert("Gagal memverifikasi pembayaran. Silakan coba lagi.");
         return;
       }
-      await loadLogs();
-      alert("Booking ditandai sebagai LUNAS.");
+      setRefreshKey((key) => key + 1);
+      alert("Pembayaran ditandai LUNAS. Data akan diperbarui.");
     } catch (err) {
       console.error("markPaid error:", err);
-      alert("Server error saat menandai lunas.");
+      alert("Server error saat memverifikasi pembayaran.");
+    } finally {
+      verificationLock.current = false;
+      setVerifying(null);
     }
   };
 
-  const markCompleted = async (bookingId) => {
-    if (!confirm("Tandai booking ini sebagai SELESAI?")) return;
-    try {
-      const res = await fetch(`${API}/api/bookings/${bookingId}/pay`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ set_status_to: "completed", payment_method: "admin_update" })
-      });
-      if (!res.ok) {
-        const text = await res.text();
-        console.error("markCompleted failed:", res.status, text);
-        alert("Gagal menandai selesai. Cek console.");
-        return;
-      }
-      await loadLogs();
-      alert("Booking ditandai sebagai SELESAI.");
-    } catch (err) {
-      console.error("markCompleted error:", err);
-      alert("Server error saat menandai selesai.");
-    }
+  const statusClass = (status) => {
+    if (["paid", "completed"].includes(status)) return "bg-emerald-500/20 text-emerald-400";
+    if (["pending", "booked"].includes(status)) return "bg-amber-500/20 text-amber-400";
+    if (["failed", "cancelled", "expired"].includes(status)) return "bg-red-500/20 text-red-400";
+    return "bg-stone-700 text-stone-300";
   };
 
   // ==========================
@@ -439,10 +455,18 @@ export default function Admin() {
       {/* ===== TAB: LOG TRANSAKSI ===== */}
       {activeTab === "logs" && (
         <>
-          <h2 className="text-xl font-bold mt-2 mb-4 text-amber-500">Log Transaksi</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 className="text-xl font-bold text-amber-500">Log Transaksi</h2>
+              <p className="text-xs text-stone-400 mt-1">Pembaruan otomatis setiap 5 detik setelah request selesai.</p>
+              <p className="text-xs text-stone-400">Terakhir berhasil: {lastUpdated ? lastUpdated.toLocaleTimeString("id-ID") : "Belum ada"}</p>
+            </div>
+            <button type="button" disabled={loadingLogs || verifying !== null} onClick={() => setRefreshKey((key) => key + 1)} className="px-4 py-2 bg-stone-700 rounded-lg hover:bg-stone-600 disabled:opacity-50">{loadingLogs ? "Memuat..." : "Refresh"}</button>
+          </div>
           <div className="bg-stone-800 p-6 shadow-xl border border-stone-700 rounded-2xl">
             {loadingLogs && <p className="text-stone-400">Memuat log...</p>}
-            {!loadingLogs && logs.length === 0 && <p className="text-stone-400">Tidak ada transaksi.</p>}
+            {logsError && <p role="alert" className="mb-4 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-red-400">{logsError}{logs.length > 0 ? " Data terakhir mungkin sudah tidak terbaru." : ""}</p>}
+            {!loadingLogs && !logsError && lastUpdated && logs.length === 0 && <p className="text-stone-400">Tidak ada transaksi.</p>}
 
             {logs.map((l) => (
               <div key={l.id} className="border-b border-stone-700 py-4 flex flex-col md:flex-row md:items-center md:justify-between">
@@ -461,14 +485,17 @@ export default function Admin() {
                   </div>
                   <p className="text-sm text-stone-400">{l.start_date} → {l.end_date}</p>
                   <p className="text-sm text-amber-500 font-bold mt-1">Rp {Number(l.total_price).toLocaleString()}</p>
-                  <p className="text-sm text-stone-400 mt-1">Pembayaran: <span className="font-semibold text-stone-200">{l.payment_status}</span> — Status: <span className="font-semibold text-stone-200">{l.booking_status}</span></p>
+                  <p className="text-sm text-stone-400 mt-1">Pembayaran: <span className={`px-2 py-1 rounded-full font-semibold ${statusClass(l.payment_status)}`}>{l.payment_status || "-"}</span> — Status: <span className={`px-2 py-1 rounded-full font-semibold ${statusClass(l.booking_status)}`}>{l.booking_status || "-"}</span></p>
                   <p className="text-sm text-stone-400">Pelanggan: <span className="font-semibold text-stone-200">{l.users?.username || l.users?.email || "Anon"}</span></p>
                   <p className="text-xs text-stone-500">Email: {l.users?.email || "-"}</p>
                 </div>
 
                 <div className="mt-4 md:mt-0 flex gap-2">
-                  <button onClick={() => markPaid(l.id)} className="px-4 py-2 bg-emerald-600/20 text-emerald-400 border border-emerald-500/50 rounded-lg hover:bg-emerald-600 hover:text-white transition font-medium text-sm">Tandai Lunas</button>
-                  <button onClick={() => markCompleted(l.id)} className="px-4 py-2 bg-amber-600/20 text-amber-500 border border-amber-500/50 rounded-lg hover:bg-amber-600 hover:text-stone-900 transition font-medium text-sm">Tandai Selesai</button>
+                  {l.payment_status === "pending" && !["cancelled", "completed", "expired"].includes(l.booking_status) && (
+                    <button type="button" disabled={verifying !== null || loadingLogs || Boolean(logsError)} onClick={() => markPaid(l.id)} className="px-4 py-2 bg-emerald-600/20 text-emerald-400 border border-emerald-500/50 rounded-lg hover:bg-emerald-600 hover:text-white transition font-medium text-sm disabled:opacity-50">{verifying === l.id ? "Memverifikasi..." : "Tandai Lunas"}</button>
+                  )}
+                  {l.payment_status === "paid" && <span className="text-emerald-400 text-sm font-semibold">Pembayaran Lunas</span>}
+                  {l.payment_status === "paid" && l.booking_status === "booked" && <button type="button" disabled title="Menunggu dukungan endpoint status pesanan" className="px-4 py-2 bg-stone-700 text-stone-400 rounded-lg text-sm opacity-60">Tandai Selesai</button>}
                 </div>
               </div>
             ))}
