@@ -602,3 +602,68 @@ Temuan penting dari pengujian:
 6. BKG-16: endpoint publik menampilkan username penyewa.
 
 =====================================================================
+
+=====================================================================
+ITERASI 2 - INTEGRASI LANGSUNG DENGAN SUPABASE TIM
+=====================================================================
+
+Tanggal               8 Desember 2026, WIB
+Kode aplikasi         35541ae, termasuk main melalui PR #18
+Pelaksanaan           Uji otomatis pada workspace Blessly Silaban
+Penanggung jawab QA   Juan Carlos Simanungkalit (review laporan menyusul)
+Proyek Supabase       bnteqctvnwaplnuarzrs.supabase.co
+Lingkungan            Chrome, frontend React/Vite, backend Express lokal,
+                      supabase-js dan database Supabase tim.
+Bukti                 docs/qa-iterasi-2/
+
+IT2-01 | Keranjang kendaraan sampai tersimpan di Supabase | LULUS
+  Login akun QA khusus. Tambahkan kendaraan dan akun game dari halaman
+  detail, lalu muat ulang keranjang. Kedua item tetap tampil.
+  Pilih tanggal 20-22 Juni 2099 untuk kendaraan seharga Rp50.000/hari.
+  Konfirmasi melalui browser menghasilkan HTTP 201, ID 13,
+  kode BK-20261208-6793. Browser membuka halaman pembayaran.
+  SELECT melalui Supabase client, difilter akun QA, menemukan item,
+  pemilik dan tanggal sesuai. Total 150000 = 3 hari x 50000.
+  Formulir mengirim ID dan tanggal tanpa total_price.
+
+IT2-02 | Keranjang akun game sampai tersimpan di Supabase | LULUS
+  Pilih tanggal 24 Juni 2099 untuk akun seharga Rp30.000/hari.
+  HTTP 201, ID 14, kode BK-20261208-2725. Browser membuka pembayaran.
+  SELECT langsung menemukan total 30000 = 1 hari x 30000,
+  tanggal dan pemilik sesuai. Setelah kedua pesanan, keranjang kosong.
+  Bukti IT2-01/02 ada di 01-keranjang.png dan hasil-api.json.
+
+IT2-03 | Nilai harga klien diabaikan saat simpan ke Supabase | LULUS
+  Kirim POST /api/bookings melalui browser HTTP client dengan Bearer
+  token dari sesi QA. Payload items berisi kendaraan dengan total_price 1
+  dan akun game dengan total_price -1. Tanggal 25-26 Juni 2099 (2 hari).
+  Harapan kendaraan 100000, akun 60000. Aktual HTTP 201 dan kedua harga
+  sesuai dalam respons maupun SELECT langsung di Supabase.
+  ID 15 BK-20261208-3947 = 100000.
+  ID 16 BK-20261208-3076 = 60000.
+  Bukti lengkap payload, respons dan hasil SELECT ada di hasil-api.json,
+  hasil-supabase.json dan database.csv.
+
+IT2-04 | Keranjang API kosong | LULUS
+  POST /api/bookings dengan items [] menghasilkan HTTP 400.
+  Tidak menambah baris pesanan.
+
+IT2-05 | Cek bentrok terhadap pesanan yang sudah tersimpan | LULUS
+  Pesan lagi kendaraan yang sama pada 21 Juni 2099.
+  HTTP 409 karena beririsan dengan booking IT2-01.
+  Total pesanan akun QA tetap 4 setelah skenario IT2-04/05.
+
+IT2-06 | Pesanan tersimpan muncul di riwayat pengguna | GAGAL
+  Setelah IT2-01/02/03, buka /orders dengan akun QA.
+  Harapan empat kode pemesanan muncul. Aktual halaman menampilkan
+  Tidak ada pemesanan. GET /api/bookings/me mengembalikan HTTP 400.
+  Supabase memberi PGRST200, relasi bookings ke game_accounts tidak
+  ditemukan pada schema cache. Bukti di 02-riwayat-gagal.png,
+  hasil-api.json dan temuan-riwayat.txt.
+
+Rekap Iterasi 2: 6 skenario, 5 lulus, 1 gagal (83,3%).
+Verifikasi penyimpanan serta harga dilakukan langsung di Supabase tim.
+Data uji memakai akun dan katalog khusus. Setelah bukti tersimpan, empat
+booking, akun pengguna dan dua katalog QA dihapus berdasarkan ID sendiri.
+Pembersihan terverifikasi (pembersihan.json). Karena itu kode QA dalam
+laporan tidak lagi muncul di database saat query dijalankan kembali.
