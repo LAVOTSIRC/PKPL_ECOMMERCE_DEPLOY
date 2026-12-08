@@ -1,77 +1,82 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { cartKey, readCart } from "../utils/cartStorage";
 
 export default function Nav() {
   const { user, logout } = useAuth();
+  const [cartCount, setCartCount] = useState(0);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setCartCount(0);
+      return undefined;
+    }
+
+    const updateCount = (event) => {
+      if (
+        !event ||
+        event.type === "initial" ||
+        event.type === "satwarentall-cart-updated" ||
+        event.key === null ||
+        event.key === cartKey(user.id)
+      ) {
+        const cart = readCart(user.id);
+        setCartCount(cart.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0));
+      }
+    };
+
+    updateCount({ type: "initial" });
+    window.addEventListener("storage", updateCount);
+    window.addEventListener("satwarentall-cart-updated", updateCount);
+
+    return () => {
+      window.removeEventListener("storage", updateCount);
+      window.removeEventListener("satwarentall-cart-updated", updateCount);
+    };
+  }, [user?.id]);
 
   return (
-    <header className="bg-stone-900/95 backdrop-blur-md shadow-lg border-b border-stone-800 sticky top-0 z-50 transition-all">
-      <nav className="max-w-7xl mx-auto flex justify-between items-center px-6 py-4">
-        
-        {/* Logo */}
-        <h1 className="text-2xl font-bold text-amber-500 tracking-wide">
+    <header className="sticky top-0 z-50 border-b border-stone-800 bg-stone-900/95 shadow-lg backdrop-blur-md">
+      <nav className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-4">
+        <h1 className="text-2xl font-bold tracking-wide text-amber-500">
           <Link to="/">SatwaRental</Link>
         </h1>
 
-        {/* Menu */}
-        <ul className="flex space-x-6 text-sm font-medium text-stone-300">
-          <li>
-            <Link to="/" className="hover:text-amber-500 transition">Beranda</Link>
-          </li>
-          <li>
-            <Link to="/vehicles" className="hover:text-amber-500 transition">Barang</Link>
-          </li>
-          <li>
-            <Link to="/game-accounts" className="hover:text-orange-400 transition">Akun Game</Link>
-          </li>
-          <li>
-            <Link to="/about" className="hover:text-amber-500 transition">Tentang</Link>
-          </li>
-          <li>
-            <Link to="/terms" className="hover:text-amber-500 transition">Syarat & Ketentuan</Link>
-          </li>
+        <ul className="flex flex-wrap items-center gap-x-5 gap-y-3 text-sm font-medium text-stone-300">
+          <li><Link to="/" className="transition hover:text-amber-500">Beranda</Link></li>
+          <li><Link to="/vehicles" className="transition hover:text-amber-500">Barang</Link></li>
+          <li><Link to="/game-accounts" className="transition hover:text-amber-500">Akun Game</Link></li>
+          <li><Link to="/about" className="transition hover:text-amber-500">Tentang</Link></li>
+          <li><Link to="/terms" className="transition hover:text-amber-500">Syarat & Ketentuan</Link></li>
 
           {user ? (
             <>
-              {/* Pesanan Saya */}
-              <li><Link to="/keranjang" className="hover:text-amber-500 transition">Keranjang</Link></li>
               <li>
-                <Link to="/orders" className="hover:text-amber-500 transition">
-                  Pesanan Saya
+                <Link to="/keranjang" className="inline-flex items-center gap-2 transition hover:text-amber-500">
+                  Keranjang
+                  <span className="min-w-6 rounded-full bg-amber-500 px-2 py-0.5 text-center text-xs font-bold text-stone-950">
+                    {cartCount}
+                  </span>
                 </Link>
               </li>
-
-              {/* admin panel */}
+              <li><Link to="/orders" className="transition hover:text-amber-500">Pesanan Saya</Link></li>
               {user.role === "admin" && (
-                <li>
-                  <Link
-                    to="/admin"
-                    className="hover:text-amber-500 transition"
-                  >
-                    Admin
-                  </Link>
-                </li>
+                <li><Link to="/admin" className="transition hover:text-amber-500">Admin</Link></li>
               )}
-
-              {/* Profil */}
               <li>
-                <Link
-                  to="/profile"
-                  className="flex items-center gap-2 hover:text-amber-500 transition"
-                >
-                  <span className="w-7 h-7 rounded-full bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-white text-xs font-bold shadow-md border border-amber-600/30">
+                <Link to="/profile" className="flex items-center gap-2 transition hover:text-amber-500">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full border border-amber-600/30 bg-gradient-to-br from-amber-500 to-orange-600 text-xs font-bold text-white shadow-md">
                     {user.username?.charAt(0)?.toUpperCase() || "U"}
                   </span>
                   <span>{user.username}</span>
                 </Link>
               </li>
-
-              {/* logout */}
               <li>
                 <button
+                  type="button"
                   onClick={logout}
-                  className="text-sm px-4 py-1.5 rounded-lg bg-stone-800 text-stone-300 hover:bg-stone-700 hover:text-white transition"
+                  className="rounded-lg bg-stone-800 px-4 py-1.5 text-sm text-stone-300 transition hover:bg-stone-700 hover:text-white"
                 >
                   Logout
                 </button>
@@ -79,15 +84,11 @@ export default function Nav() {
             </>
           ) : (
             <li>
-              <Link
-                to="/login"
-                className="text-stone-900 font-bold bg-amber-500 px-5 py-2 rounded-lg hover:bg-amber-400 transition shadow-[0_0_15px_rgba(245,158,11,0.4)]"
-              >
+              <Link to="/login" className="rounded-lg bg-amber-500 px-5 py-2 font-bold text-stone-900 shadow-[0_0_15px_rgba(245,158,11,0.25)] transition hover:bg-amber-400">
                 Login
               </Link>
             </li>
           )}
-
         </ul>
       </nav>
     </header>
