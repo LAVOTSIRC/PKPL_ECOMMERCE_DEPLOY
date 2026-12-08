@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { addItemToCart } from "../utils/cartStorage";
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -76,6 +77,25 @@ export default function VehicleDetail() {
     }
     localStorage.setItem("selected_vehicle", JSON.stringify(vehicle));
     navigate(`/booking/${vehicle.id}`);
+  };
+
+  const handleAddToCart = () => {
+    const item = {
+      item_type: "vehicle",
+      item_id: vehicle.id,
+      name: nama,
+      price_per_day: Number(price) || 0,
+      image_url: gambar,
+      quantity: 1,
+    };
+
+    try {
+      addItemToCart(item, user?.id);
+      alert(`${nama} berhasil ditambahkan ke keranjang.`);
+    } catch (error) {
+      console.error("Gagal menambahkan kendaraan ke keranjang:", error);
+      alert("Kendaraan gagal ditambahkan ke keranjang. Coba lagi.");
+    }
   };
 
   return (
@@ -199,12 +219,22 @@ export default function VehicleDetail() {
                 </div>
               </div>
 
-              <button
-                onClick={handleSewa}
-                className="w-full bg-gradient-to-r from-amber-600 to-orange-600 text-stone-900 font-bold py-4 rounded-xl hover:from-amber-500 hover:to-orange-500 transition-all shadow-[0_0_25px_rgba(217,119,6,0.3)] hover:shadow-[0_0_35px_rgba(217,119,6,0.5)] text-lg active:scale-[0.98]"
-              >
-                Sewa Sekarang
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={handleAddToCart}
+                  className="w-full border border-amber-500 text-amber-400 font-bold py-4 rounded-xl hover:bg-amber-500/10 transition-all text-sm active:scale-[0.98]"
+                >
+                  + Tambah ke Keranjang
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSewa}
+                  className="w-full bg-gradient-to-r from-amber-600 to-orange-600 text-stone-900 font-bold py-4 rounded-xl hover:from-amber-500 hover:to-orange-500 transition-all shadow-[0_0_25px_rgba(217,119,6,0.3)] hover:shadow-[0_0_35px_rgba(217,119,6,0.5)] text-sm active:scale-[0.98]"
+                >
+                  Sewa Sekarang
+                </button>
+              </div>
 
               <p className="text-center text-stone-500 text-xs mt-3">
                 Kamu akan diarahkan ke halaman pemesanan

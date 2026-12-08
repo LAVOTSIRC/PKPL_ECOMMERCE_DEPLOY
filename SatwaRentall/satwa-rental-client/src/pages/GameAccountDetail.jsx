@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { addItemToCart } from "../utils/cartStorage";
 import {
   ChevronLeft,
   Search,
@@ -108,6 +109,27 @@ export default function GameAccountDetail() {
     navigate(`/booking-game/${account.id}`);
   };
 
+  const handleAddToCart = () => {
+    const item = {
+      item_type: "game_account",
+      item_id: account.id,
+      name: account.name,
+      game: account.game,
+      price_per_day: Number(account.price_per_day) || 0,
+      image_url: account.image_url || "",
+      quantity: qty,
+      duration_days: selectedDuration !== null ? durations[selectedDuration].days : null,
+    };
+
+    try {
+      addItemToCart(item, user?.id);
+      alert(`${account.name} berhasil ditambahkan ke keranjang.`);
+    } catch (error) {
+      console.error("Gagal menambahkan akun game ke keranjang:", error);
+      alert("Akun game gagal ditambahkan ke keranjang. Coba lagi.");
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-white">
       {/* ─── Top bar ─── */}
@@ -147,6 +169,7 @@ export default function GameAccountDetail() {
           qty={qty}
           setQty={setQty}
           onRentNow={handleRentNow}
+          onAddToCart={handleAddToCart}
         />
       </div>
     </div>
@@ -223,6 +246,7 @@ function RightPanel({
   qty,
   setQty,
   onRentNow,
+  onAddToCart,
 }) {
   // Filter specs by search
   const filteredSpecs = useMemo(() => {
@@ -337,19 +361,21 @@ function RightPanel({
           </div>
         )}
 
-        {/* ── Action Buttons: RENT NOW & BOOK FOR LATER ── */}
-        <div className="grid grid-cols-2 gap-3">
+        {/* ── Action Buttons ── */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <button
+            type="button"
+            onClick={onAddToCart}
+            className="border border-amber-500/60 hover:bg-amber-500/10 text-amber-400 font-bold py-3.5 rounded-xl transition-all active:scale-[0.97] text-sm"
+          >
+            + Tambah ke Keranjang
+          </button>
+          <button
+            type="button"
             onClick={onRentNow}
             className="relative bg-gradient-to-r from-red-700 to-red-600 hover:from-red-600 hover:to-red-500 text-white font-bold py-3.5 rounded-xl transition-all shadow-lg shadow-red-900/30 hover:shadow-red-800/50 active:scale-[0.97] text-sm uppercase tracking-wider"
           >
             Rent Now
-          </button>
-          <button
-            onClick={onRentNow}
-            className="bg-[#1a1a1a] hover:bg-[#222] border border-white/10 hover:border-white/20 text-stone-300 font-bold py-3.5 rounded-xl transition-all active:scale-[0.97] text-sm uppercase tracking-wider"
-          >
-            Book For Later
           </button>
         </div>
 

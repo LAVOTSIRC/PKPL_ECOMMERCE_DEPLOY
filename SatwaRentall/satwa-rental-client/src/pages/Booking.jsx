@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { removeCartItem } from "../lib/cart";
+import { removeCartItem } from "../utils/cartStorage";
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -71,7 +71,7 @@ export default function Booking() {
       if (!res.ok) return alert(data.msg || "Gagal membuat booking.");
 
       try {
-        removeCartItem(user.id, "vehicle", id);
+        removeCartItem(user.id, "vehicle", id, { oneUnit: true });
       } catch (error) {
         console.warn("Keranjang gagal diperbarui setelah pemesanan.", error);
       }

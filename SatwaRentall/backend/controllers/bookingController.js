@@ -1,5 +1,9 @@
 // controllers/bookingController.js
 import supabase from "../config/supabase.js";
+import {
+  checkItemAvailability,
+  findBatchSelfConflicts,
+} from "../utils/bookingAvailability.js";
 
 /**
  * generate booking code like BK-YYYYMMDD-XXXX
@@ -13,72 +17,126 @@ function genBookingCode() {
   return `BK-${y}${m}${day}-${random}`;
 }
 
-function parseRentalDate(value) {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
-  const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== value) return NaN;
-  return timestamp;
+/**
+ * Factory handler untuk createBooking agar mendukung dependency injection saat unit testing.
+ * Mendukung payload single-item (default) maupun multi-item keranjang ({ items: [...] }).
+ */
+export function createBookingHandler(supabaseClient = supabase) {
+  return async (req, res) => {
+    try {
+      // req.user set by authMiddleware (decoded jwt => must include id and role)
+      const user_id = Number(req.user?.id);
+      if (!user_id) return res.status(401).json({ msg: "Unauthorized" });
+
+      const body = req.body || {};
+      const isCart = Array.isArray(body.items);
+      const items = isCart ? body.items : [body];
+      if (items.length === 0) {
+        return res.status(400).json({ msg: "Keranjang belanja tidak boleh kosong." });
+      }
+      if (items.some((item) => !item || typeof item !== "object")) {
+        return res.status(400).json({ msg: "Item sewa tidak valid." });
+      }
+
+      const conflicts = findBatchSelfConflicts(items);
+      if (conflicts.length) {
+        return res.status(409).json({
+          msg: "Terdapat jadwal bentrok untuk unit/akun yang sama di dalam keranjang Anda.",
+          conflicts,
+        });
+      }
+
+      const rows = [];
+      for (const item of items) {
+        const { vehicle_id, game_account_id, start_date, end_date } = item;
+        const availability = await checkItemAvailability(supabaseClient, {
+          vehicle_id, game_account_id, start_date, end_date,
+        });
+        if (!availability.available) {
+          return res.status(availability.status).json({
+            msg: availability.msg,
+            ...(availability.conflicts ? { conflicts: availability.conflicts } : {}),
+          });
+        }
+
+        const totalPrice = availability.durationDays * Number(availability.item.price_per_day);
+        if (!Number.isSafeInteger(totalPrice) || totalPrice <= 0) {
+          return res.status(400).json({ msg: "Tarif sewa tidak tersedia." });
+        }
+
+        rows.push({
+          user_id,
+          vehicle_id: availability.itemType === "vehicle" ? availability.target.itemId : null,
+          game_account_id: availability.itemType === "game_account" ? availability.target.itemId : null,
+          booking_code: genBookingCode(),
+          start_date,
+          end_date,
+          total_price: totalPrice,
+          pickup_location: item.pickup_location || body.pickup_location || null,
+          dropoff_location: item.dropoff_location || body.dropoff_location || null,
+          payment_method: null,
+          payment_status: "pending",
+          booking_status: "booked",
+        });
+      }
+
+      const { data, error } = await supabaseClient.from("bookings").insert(rows).select();
+      if (error) return res.status(400).json({ msg: error.message });
+      if (isCart) {
+        return res.status(201).json({ msg: "Bookings created", bookings: data, booking: data[0] });
+      }
+      return res.status(201).json({ msg: "Booking created", booking: data[0] });
+    } catch (err) {
+      console.error("createBooking:", err);
+      return res.status(500).json({ msg: "Server error" });
+    }
+  };
 }
 
-export const createBooking = async (req, res) => {
-  try {
-    // req.user set by your authMiddleware (decoded jwt => must include id and role)
-    const user_id = Number(req.user?.id);
-    if (!user_id) return res.status(401).json({ msg: "Unauthorized" });
+export const createBooking = createBookingHandler(supabase);
 
-    const { vehicle_id, game_account_id, start_date, end_date, pickup_location, dropoff_location } = req.body || {};
-    if (Boolean(vehicle_id) === Boolean(game_account_id)) {
-      return res.status(400).json({ msg: "Pilih satu barang atau akun game." });
-    }
-    const start = parseRentalDate(start_date);
-    const end = parseRentalDate(end_date);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
-      return res.status(400).json({ msg: "Rentang tanggal sewa tidak valid." });
-    }
+/**
+ * Endpoint publik untuk mengecek ketersediaan jadwal & stok sebuah unit/akun sebelum checkout.
+ * Query params: ?vehicle_id=<id>&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD
+ * atau         ?game_account_id=<uuid>&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD
+ */
+export function checkAvailabilityHandler(supabaseClient = supabase) {
+  return async (req, res) => {
+    try {
+      const { vehicle_id, game_account_id, start_date, end_date } = req.query;
 
-    const { data: item, error: catalogError } = await supabase
-      .from(vehicle_id ? "vehicles" : "game_accounts")
-      .select("price_per_day")
-      .eq("id", vehicle_id || game_account_id)
-      .maybeSingle();
-    if (catalogError) throw catalogError;
-    if (!item) return res.status(404).json({ msg: "Item sewa tidak ditemukan." });
-
-    const days = (end - start) / 86_400_000 + 1;
-    const total_price = days * Number(item.price_per_day);
-    if (!Number.isSafeInteger(total_price) || total_price <= 0) {
-      return res.status(400).json({ msg: "Tarif sewa tidak tersedia." });
-    }
-
-    const booking_code = genBookingCode();
-
-    const { data, error } = await supabase
-      .from("bookings")
-      .insert([{
-        user_id,
-        vehicle_id: vehicle_id || null,
-        game_account_id: game_account_id || null,
-        booking_code,
+      const availability = await checkItemAvailability(supabaseClient, {
+        vehicle_id,
+        game_account_id,
         start_date,
         end_date,
-        total_price,
-        pickup_location: pickup_location || null,
-        dropoff_location: dropoff_location || null,
-        payment_method: null,
-        payment_status: "pending",
-        booking_status: "booked"
-      }])
-      .select()
-      .single();
+      });
 
-    if (error) return res.status(400).json({ msg: error.message });
+      if (!availability.available) {
+        return res.status(availability.status).json({
+          available: false,
+          msg: availability.msg,
+          conflicts: availability.conflicts || [],
+          remaining_stock: availability.remainingStock ?? 0,
+        });
+      }
 
-    return res.status(201).json({ msg: "Booking created", booking: data });
-  } catch (err) {
-    console.error("createBooking:", err);
-    return res.status(500).json({ msg: "Server error" });
-  }
-};
+      return res.status(200).json({
+        available: true,
+        msg: "Unit/akun tersedia untuk rentang tanggal yang dipilih.",
+        duration_days: availability.durationDays,
+        price_per_day: Number(availability.item.price_per_day || 0),
+        max_stock: availability.maxStock,
+        remaining_stock: availability.remainingStock,
+      });
+    } catch (err) {
+      console.error("checkAvailability:", err);
+      return res.status(500).json({ msg: "Server error" });
+    }
+  };
+}
+
+export const checkAvailability = checkAvailabilityHandler(supabase);
 
 export const getMyBookings = async (req, res) => {
   try {
@@ -157,6 +215,7 @@ export const markPaid = async (req, res) => {
     return res.status(500).json({ msg: "Server error" });
   }
 };
+
 export const getActiveBookings = async (req, res) => {
   try {
     // ambil booking yang sedang 'booked' atau 'active'
