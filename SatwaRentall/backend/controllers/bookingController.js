@@ -3,8 +3,6 @@ import supabase from "../config/supabase.js";
 import {
   checkItemAvailability,
   findBatchSelfConflicts,
-  validateBookingTarget,
-  validateDateRange,
 } from "../utils/bookingAvailability.js";
 
 /**
@@ -30,146 +28,64 @@ export function createBookingHandler(supabaseClient = supabase) {
       const user_id = Number(req.user?.id);
       if (!user_id) return res.status(401).json({ msg: "Unauthorized" });
 
-      // Mode Keranjang Belanja (multi-item checkout) — siap diintegrasikan dengan frontend cart
-      if (Array.isArray(req.body?.items)) {
-        const { items, pickup_location, dropoff_location } = req.body;
-        if (items.length === 0) {
-          return res.status(400).json({ msg: "Keranjang belanja tidak boleh kosong." });
-        }
+      const body = req.body || {};
+      const isCart = Array.isArray(body.items);
+      const items = isCart ? body.items : [body];
+      if (items.length === 0) {
+        return res.status(400).json({ msg: "Keranjang belanja tidak boleh kosong." });
+      }
+      if (items.some((item) => !item || typeof item !== "object")) {
+        return res.status(400).json({ msg: "Item sewa tidak valid." });
+      }
 
-        // Cek bentrok antar-item di dalam 1 keranjang yang sama terlebih dahulu
-        const selfConflicts = findBatchSelfConflicts(items);
-        if (selfConflicts.length > 0) {
-          return res.status(409).json({
-            msg: "Terdapat jadwal bentrok untuk unit/akun yang sama di dalam keranjang Anda.",
-            conflicts: selfConflicts,
-          });
-        }
-
-        // Validasi ketersediaan jadwal & stok seluruh item (prinsip all-or-nothing)
-        const rowsToInsert = [];
-        for (const itemReq of items) {
-          const availability = await checkItemAvailability(supabaseClient, {
-            vehicle_id: itemReq.vehicle_id,
-            game_account_id: itemReq.game_account_id,
-            start_date: itemReq.start_date,
-            end_date: itemReq.end_date,
-          });
-
-          if (!availability.available) {
-            return res.status(availability.status).json({
-              msg: availability.msg,
-              ...(availability.conflicts ? { conflicts: availability.conflicts } : {}),
-            });
-          }
-
-          const resolvedTotalPrice =
-            itemReq.total_price ??
-            availability.durationDays * Number(availability.item.price_per_day || 0);
-
-          if (!resolvedTotalPrice || Number(resolvedTotalPrice) <= 0) {
-            return res.status(400).json({ msg: "Missing required fields" });
-          }
-
-          rowsToInsert.push({
-            user_id,
-            vehicle_id: availability.itemType === "vehicle" ? availability.target.itemId : null,
-            game_account_id:
-              availability.itemType === "game_account" ? availability.target.itemId : null,
-            booking_code: genBookingCode(),
-            start_date: itemReq.start_date,
-            end_date: itemReq.end_date,
-            total_price: resolvedTotalPrice,
-            pickup_location: itemReq.pickup_location || pickup_location || null,
-            dropoff_location: itemReq.dropoff_location || dropoff_location || null,
-            payment_method: null,
-            payment_status: "pending",
-            booking_status: "booked",
-          });
-        }
-
-        const { data, error } = await supabaseClient
-          .from("bookings")
-          .insert(rowsToInsert)
-          .select();
-
-        if (error) return res.status(400).json({ msg: error.message });
-
-        return res.status(201).json({
-          msg: "Bookings created",
-          bookings: data,
-          booking: data?.[0] || null,
+      const conflicts = findBatchSelfConflicts(items);
+      if (conflicts.length) {
+        return res.status(409).json({
+          msg: "Terdapat jadwal bentrok untuk unit/akun yang sama di dalam keranjang Anda.",
+          conflicts,
         });
       }
 
-      // Mode Single-Item Booking (standar Booking.jsx & BookingGame.jsx)
-      const {
-        vehicle_id,
-        game_account_id,
-        start_date,
-        end_date,
-        total_price,
-        pickup_location,
-        dropoff_location,
-      } = req.body;
+      const rows = [];
+      for (const item of items) {
+        const { vehicle_id, game_account_id, start_date, end_date } = item;
+        const availability = await checkItemAvailability(supabaseClient, {
+          vehicle_id, game_account_id, start_date, end_date,
+        });
+        if (!availability.available) {
+          return res.status(availability.status).json({
+            msg: availability.msg,
+            ...(availability.conflicts ? { conflicts: availability.conflicts } : {}),
+          });
+        }
 
-      // 1. Validasi target item & rentang tanggal (400 Bad Request jika invalid)
-      const targetCheck = validateBookingTarget({ vehicle_id, game_account_id });
-      if (!targetCheck.valid) {
-        return res.status(targetCheck.status).json({ msg: targetCheck.msg });
-      }
+        const totalPrice = availability.durationDays * Number(availability.item.price_per_day);
+        if (!Number.isSafeInteger(totalPrice) || totalPrice <= 0) {
+          return res.status(400).json({ msg: "Tarif sewa tidak tersedia." });
+        }
 
-      const dateCheck = validateDateRange(start_date, end_date);
-      if (!dateCheck.valid) {
-        return res.status(dateCheck.status).json({ msg: dateCheck.msg });
-      }
-
-      if (total_price === undefined || total_price === null || Number(total_price) <= 0) {
-        return res.status(400).json({ msg: "Missing required fields" });
-      }
-
-      // 2. Cek keberadaan item, stok, dan bentrok jadwal di database (syarat TC-02)
-      const availability = await checkItemAvailability(supabaseClient, {
-        vehicle_id,
-        game_account_id,
-        start_date,
-        end_date,
-      });
-
-      if (!availability.available) {
-        return res.status(availability.status).json({
-          msg: availability.msg,
-          ...(availability.conflicts ? { conflicts: availability.conflicts } : {}),
+        rows.push({
+          user_id,
+          vehicle_id: availability.itemType === "vehicle" ? availability.target.itemId : null,
+          game_account_id: availability.itemType === "game_account" ? availability.target.itemId : null,
+          booking_code: genBookingCode(),
+          start_date,
+          end_date,
+          total_price: totalPrice,
+          pickup_location: item.pickup_location || body.pickup_location || null,
+          dropoff_location: item.dropoff_location || body.dropoff_location || null,
+          payment_method: null,
+          payment_status: "pending",
+          booking_status: "booked",
         });
       }
 
-      const booking_code = genBookingCode();
-
-      const { data, error } = await supabaseClient
-        .from("bookings")
-        .insert([
-          {
-            user_id,
-            vehicle_id: availability.itemType === "vehicle" ? availability.target.itemId : null,
-            game_account_id:
-              availability.itemType === "game_account" ? availability.target.itemId : null,
-            booking_code,
-            start_date,
-            end_date,
-            total_price,
-            pickup_location: pickup_location || null,
-            dropoff_location: dropoff_location || null,
-            payment_method: null,
-            payment_status: "pending",
-            booking_status: "booked",
-          },
-        ])
-        .select()
-        .single();
-
+      const { data, error } = await supabaseClient.from("bookings").insert(rows).select();
       if (error) return res.status(400).json({ msg: error.message });
-
-      return res.status(201).json({ msg: "Booking created", booking: data });
+      if (isCart) {
+        return res.status(201).json({ msg: "Bookings created", bookings: data, booking: data[0] });
+      }
+      return res.status(201).json({ msg: "Booking created", booking: data[0] });
     } catch (err) {
       console.error("createBooking:", err);
       return res.status(500).json({ msg: "Server error" });

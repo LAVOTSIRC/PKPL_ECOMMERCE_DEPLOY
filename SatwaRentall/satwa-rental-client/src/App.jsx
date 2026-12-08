@@ -8,6 +8,7 @@ import Register from "./pages/Register.jsx";
 import Admin from "./pages/Admin.jsx";
 import About from "./pages/About.jsx";
 import Booking from "./pages/Booking.jsx";
+import Cart from "./pages/Cart.jsx";
 import Terms from "./pages/Terms.jsx";
 import Payment from "./pages/Payment.jsx";
 import Orders from "./pages/Orders.jsx";
@@ -40,6 +41,7 @@ export default function App() {
           <Route path="/register" element={<Register />} />
 
           {/* Protected Routes */}
+          <Route path="/keranjang" element={<PrivateRoute><Cart /></PrivateRoute>} />
           <Route
             path="/admin"
             element={

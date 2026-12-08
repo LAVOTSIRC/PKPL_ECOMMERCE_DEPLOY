@@ -35,6 +35,7 @@ export default function Nav() {
           {user ? (
             <>
               {/* Pesanan Saya */}
+              <li><Link to="/keranjang" className="hover:text-amber-500 transition">Keranjang</Link></li>
               <li>
                 <Link to="/orders" className="hover:text-amber-500 transition">
                   Pesanan Saya

@@ -1,5 +1,15 @@
 import { createContext, useContext, useState, useEffect } from "react";
 
+import { claimGuestCart } from "../utils/cartStorage";
+
+function restoreCart(userId) {
+  try {
+    claimGuestCart(userId);
+  } catch (error) {
+    console.warn("Keranjang tamu belum bisa dipindahkan.", error);
+  }
+}
+
 const AuthContext = createContext();
 const API = import.meta.env.VITE_API_URL;
 
@@ -15,6 +25,7 @@ export function AuthProvider({ children }) {
     if (savedToken && savedUser) {
       try {
         const restoredUser = JSON.parse(savedUser);
+        restoreCart(restoredUser.id);
         setToken(savedToken);
         setUser(restoredUser);
       } catch (error) {
@@ -44,6 +55,7 @@ export function AuthProvider({ children }) {
 
       // SET STATE
       setUser(data.user);
+      restoreCart(data.user.id);
       setToken(data.token);
 
       // WAJIB: kembalikan user & token

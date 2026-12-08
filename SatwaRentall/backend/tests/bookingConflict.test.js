@@ -130,6 +130,31 @@ function createMockRes() {
   return res;
 }
 
+test("Booking satu item dan keranjang selalu memakai tarif katalog", async () => {
+  const db = createMockSupabase({
+    vehicles: [{ id: 1, name: "Motor", price_per_day: 50000 }],
+    game_accounts: [{ id: "game-1", name: "Valorant", price_per_day: 30000 }],
+  });
+  const book = createBookingHandler(db);
+  const user = { id: 1 };
+  const single = createMockRes();
+  await book({ user, body: {
+    vehicle_id: 1, start_date: "2099-01-01", end_date: "2099-01-02", total_price: 1,
+  } }, single);
+  assert.equal(single.statusCode, 201);
+  assert.equal(single.body.booking.total_price, 100000);
+
+  const dates = { start_date: "2099-02-01", end_date: "2099-02-03" };
+  const batch = createMockRes();
+  await book({ user, body: { items: [
+    { ...dates, vehicle_id: 1 },
+    { ...dates, game_account_id: "game-1", total_price: -1 },
+  ] } }, batch);
+  assert.equal(batch.statusCode, 201);
+  assert.deepEqual(batch.body.bookings.map((item) => item.total_price), [150000, 90000]);
+  assert.deepEqual(db.store.bookings.map((item) => item.total_price), [100000, 150000, 90000]);
+});
+
 // =========================================================================
 // 1. UNIT TEST: VALIDASI TANGGAL & OVERLAP MATRIX
 // =========================================================================

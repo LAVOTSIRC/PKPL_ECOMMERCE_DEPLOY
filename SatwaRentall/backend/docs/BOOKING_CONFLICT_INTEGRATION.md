@@ -24,8 +24,7 @@ existing_start <= new_end  AND  existing_end >= new_start
    {
      "vehicle_id": 10,
      "start_date": "2026-12-20",
-     "end_date": "2026-12-22",
-     "total_price": 1050000
+     "end_date": "2026-12-22"
    }
    ```
    *(Atau ganti `vehicle_id` dengan `game_account_id` berupa UUID.)*
@@ -41,7 +40,8 @@ existing_start <= new_end  AND  existing_end >= new_start
    ```
    - Jika `items` kosong → `400 Bad Request` (`"Keranjang belanja tidak boleh kosong."`).
    - Jika ada item bentrok antar sesama isi keranjang atau bentrok dengan database → `409 Conflict` (all-or-nothing, tidak ada insert parsial).
-   - `availability.durationDays` dan `availability.item.price_per_day` sudah dikembalikan oleh helper `checkItemAvailability`, sehingga perhitungan harga sisi server dapat langsung memanfaatkannya tanpa query ulang ke Supabase.
+
+Pada kedua mode, server menghitung `total_price` setiap item dari jumlah hari sewa inklusif dikalikan `price_per_day` pada katalog Supabase. Nilai `total_price` dari klien diabaikan.
 
 **Kode Status HTTP:**
 - `201 Created` — Booking berhasil dibuat.

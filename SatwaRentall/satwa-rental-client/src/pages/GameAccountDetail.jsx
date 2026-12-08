@@ -122,7 +122,7 @@ export default function GameAccountDetail() {
     };
 
     try {
-      addItemToCart(item);
+      addItemToCart(item, user?.id);
       alert(`${account.name} berhasil ditambahkan ke keranjang.`);
     } catch (error) {
       console.error("Gagal menambahkan akun game ke keranjang:", error);

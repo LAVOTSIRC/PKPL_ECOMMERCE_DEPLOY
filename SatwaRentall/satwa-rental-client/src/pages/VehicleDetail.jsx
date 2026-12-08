@@ -90,7 +90,7 @@ export default function VehicleDetail() {
     };
 
     try {
-      addItemToCart(item);
+      addItemToCart(item, user?.id);
       alert(`${nama} berhasil ditambahkan ke keranjang.`);
     } catch (error) {
       console.error("Gagal menambahkan kendaraan ke keranjang:", error);
