@@ -6,15 +6,25 @@ const API = import.meta.env.VITE_API_URL;
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
 
   useEffect(() => {
     const savedToken = localStorage.getItem("token");
     const savedUser = localStorage.getItem("user");
 
     if (savedToken && savedUser) {
-      setToken(savedToken);
-      setUser(JSON.parse(savedUser));
+      try {
+        const restoredUser = JSON.parse(savedUser);
+        setToken(savedToken);
+        setUser(restoredUser);
+      } catch (error) {
+        console.error("Failed to restore saved session:", error);
+        localStorage.removeItem("token");
+        localStorage.removeItem("user");
+      }
     }
+
+    setAuthLoading(false);
   }, []);
 
   async function login({ email, password }) {
@@ -69,7 +79,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, token, login, logout, register }}>
+    <AuthContext.Provider value={{ user, token, authLoading, login, logout, register }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,24 +1,51 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle } from "lucide-react";
 import { motion } from "framer-motion";
 
 export default function Terms() {
-  // List syarat
-  const rules = [
-    "Untuk menyewa barang tertentu, calon penyewa Warga Negara Indonesia WAJIB mengirimkan foto KTP asli melalui WhatsApp resmi.",
-    "Durasi sewa adalah 24 jam. Melebihi batas waktu dikenakan biaya tambahan 10% per jam. Lebih dari 3 jam dihitung 1 hari.",
-    "Pembayaran membutuhkan DP minimal 1x harga sewa. Sisa pembayaran saat barang diterima.",
-    "Penyewa wajib menitip uang jaminan. Jaminan dikembalikan maksimal 2×24 jam.",
-    "Penyewa WAJIB membuat video kondisi barang saat serah terima.",
-    "BBM wajib dikembalikan sama seperti awal (1 kotak = Rp 50.000).",
-    "Barang tidak boleh dibawa keluar kota tanpa izin khusus. Tanpa izin dikenakan denda Rp 5.000.000.",
-    "Pihak rental tidak bertanggung jawab atas barang tertinggal.",
-    "Penyewa dilarang mengganti sparepart tanpa izin.",
-    "Semua pembayaran tidak dapat dikembalikan jika penyewa melanggar ketentuan.",
+  const sections = [
+    {
+      title: "Pemesanan dan Pembayaran",
+      rules: [
+        "Harga sewa dihitung berdasarkan tarif yang tercantum pada detail barang atau akun game dan tanggal yang dipilih. Periksa kembali rincian pesanan sebelum mengonfirmasi.",
+        "Pembayaran dilakukan sesuai total tagihan dan petunjuk yang tersedia pada halaman pembayaran.",
+        "Apabila uang jaminan berlaku untuk barang yang disewa, nominalnya disampaikan sebelum transaksi. Uang jaminan dikembalikan paling lambat 2 × 24 jam setelah barang dikembalikan dan pemeriksaan selesai.",
+      ],
+    },
+    {
+      title: "Serah Terima dan Pengembalian",
+      rules: [
+        "Untuk barang fisik, periksa kondisi dan kelengkapannya saat serah terima. Untuk akun game, pastikan akses yang diberikan dapat digunakan.",
+        "Penyewa wajib merekam video kondisi barang fisik saat serah terima sebagai dokumentasi.",
+        "Kembalikan barang fisik beserta kelengkapannya sesuai kondisi saat diterima. Kerusakan atau kehilangan selama masa sewa harus segera dilaporkan kepada SatwaRental.",
+        "Jika terjadi kerusakan atau kehilangan, penanganan dan biaya penggantian ditentukan setelah pemeriksaan dan disampaikan kepada penyewa.",
+      ],
+    },
+    {
+      title: "Ketentuan Khusus Kendaraan",
+      rules: [
+        "Kendaraan tidak boleh dibawa ke luar kota tanpa izin terlebih dahulu dari SatwaRental. Pelanggaran dikenai denda Rp5.000.000.",
+        "Kendaraan harus dikembalikan dengan jumlah bahan bakar minyak (BBM) yang sama seperti saat diterima. Kekurangan BBM dikenai biaya Rp50.000 per kotak.",
+        "Penyewa tidak diperbolehkan mengganti suku cadang kendaraan tanpa persetujuan SatwaRental.",
+        "Keterlambatan pengembalian dikenai biaya 10% dari tarif sewa harian untuk setiap jam keterlambatan. Jika keterlambatan melebihi 3 jam, biaya keterlambatan dihitung setara 1 hari sewa.",
+      ],
+    },
+    {
+      title: "Ketentuan Khusus Akun Game",
+      rules: [
+        "Akun game hanya boleh digunakan oleh penyewa selama periode sewa. Penyewa tidak diperbolehkan mengubah informasi akses akun atau membagikan akses kepada pihak lain.",
+        "Laporkan kendala akses atau masalah pada akun kepada SatwaRental selama masa sewa.",
+      ],
+    },
+    {
+      title: "Tanggung Jawab dan Pengembalian Dana",
+      rules: [
+        "SatwaRental tidak bertanggung jawab atas barang pribadi milik penyewa yang tertinggal.",
+        "Pembayaran tidak dapat dikembalikan apabila penyewa melanggar ketentuan penyewaan.",
+      ],
+    },
   ];
 
-  // Animasi container – untuk stagger children
   const container = {
     hidden: { opacity: 0 },
     show: {
@@ -41,37 +68,54 @@ export default function Terms() {
           initial={{ opacity: 0, y: 30 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5 }}
-          className="max-w-4xl mx-auto bg-stone-800 p-10 md:p-12 rounded-3xl shadow-2xl border border-stone-700"
+          className="max-w-4xl mx-auto bg-stone-800 p-6 sm:p-10 md:p-12 rounded-3xl shadow-2xl border border-stone-700"
         >
-          <h1 className="text-4xl font-extrabold text-center mb-6 text-amber-500 drop-shadow-md">
-            Syarat & Ketentuan Penyewaan
-          </h1>
+          <div className="text-center mb-10">
+            <p className="text-sm font-semibold uppercase tracking-[0.2em] text-amber-500 mb-3">
+              SatwaRental
+            </p>
+            <h1 className="text-3xl sm:text-4xl font-extrabold text-stone-100 mb-5">
+              Syarat dan Ketentuan Penyewaan
+            </h1>
+            <p className="text-stone-300 max-w-2xl mx-auto leading-relaxed">
+              Mohon membaca ketentuan berikut sebelum mengajukan pemesanan. Jika ada
+              ketentuan yang belum jelas, silakan menghubungi pihak SatwaRental sebelum
+              transaksi.
+            </p>
+          </div>
 
-          <p className="text-stone-300 text-center mb-10 max-w-2xl mx-auto text-lg">
-            Harap membaca syarat dan ketentuan berikut sebelum melakukan pemesanan barang
-            untuk kenyamanan bersama.
-          </p>
-
-          {/* LIST SYARAT */}
-          <motion.div
-            variants={container}
-            initial="hidden"
-            animate="show"
-            className="space-y-6"
-          >
-            {rules.map((text, index) => (
-              <motion.div
-                key={index}
-                variants={item}
-                whileHover={{ scale: 1.02, boxShadow: "0 8px 24px rgba(0,0,0,0.4)" }}
-                transition={{ type: "spring", stiffness: 200, damping: 15 }}
-                className="flex items-start gap-4 bg-stone-900/50 p-5 rounded-xl border border-stone-700/50 hover:border-amber-500/50 transition-colors"
+          <div className="space-y-6">
+            {sections.map((section) => (
+              <section
+                key={section.title}
+                className="rounded-2xl border border-stone-700 bg-stone-900/40 p-5 sm:p-7"
               >
-                <CheckCircle className="text-amber-500 shrink-0" size={28} />
-                <p className="text-stone-300 leading-relaxed">{text}</p>
-              </motion.div>
+                <h2 className="text-xl sm:text-2xl font-bold text-stone-100 mb-4">
+                  {section.title}
+                </h2>
+                <motion.div
+                  variants={container}
+                  initial="hidden"
+                  animate="show"
+                  className="space-y-3"
+                >
+                  {section.rules.map((text) => (
+                    <motion.div
+                      key={text}
+                      variants={item}
+                      className="flex items-start gap-3 py-2"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="w-2 h-2 mt-2 rounded-full bg-amber-500 shrink-0"
+                      />
+                      <p className="text-stone-300 leading-relaxed">{text}</p>
+                    </motion.div>
+                  ))}
+                </motion.div>
+              </section>
             ))}
-          </motion.div>
+          </div>
         </motion.div>
       </main>
 
