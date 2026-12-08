@@ -197,7 +197,9 @@ export default function Payment() {
                   {copied && <p className="text-right text-xs text-emerald-400">Kode booking disalin.</p>}
                   <div className="flex justify-between gap-4"><span className="text-stone-400">Tanggal sewa</span><span className="text-right">{booking.start_date} – {booking.end_date}</span></div>
                   <div className="flex justify-between gap-4"><span className="text-stone-400">Lokasi pengambilan</span><span className="max-w-[60%] text-right">{booking.pickup_location || "—"}</span></div>
-                  <div className="flex justify-between gap-4"><span className="text-stone-400">Lokasi pengembalian</span><span className="max-w-[60%] text-right">{booking.dropoff_location || "—"}</span></div>
+                  {(booking.dropoff_location || (!booking.game_accounts && !booking.game_account_id)) && (
+                    <div className="flex justify-between gap-4"><span className="text-stone-400">Lokasi pengembalian</span><span className="max-w-[60%] text-right">{booking.dropoff_location || "—"}</span></div>
+                  )}
                 </div>
                 <div className="mt-5 border-t border-stone-800 pt-4">
                   <p className="text-sm text-stone-400">Total pembayaran</p>

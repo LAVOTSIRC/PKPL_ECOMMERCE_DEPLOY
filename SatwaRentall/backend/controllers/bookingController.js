@@ -138,108 +138,202 @@ export function checkAvailabilityHandler(supabaseClient = supabase) {
 
 export const checkAvailability = checkAvailabilityHandler(supabase);
 
-export const getMyBookings = async (req, res) => {
-  try {
-    const user_id = Number(req.user?.id);
-    if (!user_id) return res.status(401).json({ msg: "Unauthorized" });
-
-    const { data, error } = await supabase
-      .from("bookings")
-      .select("*, vehicles(*), game_accounts(*)")
-      .eq("user_id", user_id)
-      .order("created_at", { ascending: false });
-
-    if (error) return res.status(400).json({ msg: error.message });
-    return res.json(data);
-  } catch (err) {
-    console.error("getMyBookings:", err);
-    return res.status(500).json({ msg: "Server error" });
-  }
-};
-
-export const getAllBookings = async (req, res) => {
-  try {
-    // require admin
-    if (req.user?.role !== "admin") return res.status(403).json({ msg: "Forbidden" });
-
-    const { data, error } = await supabase
-      .from("bookings")
-      .select("*, users(username,email), vehicles(*), game_accounts(*)")
-      .order("created_at", { ascending: false });
-
-    if (error) return res.status(400).json({ msg: error.message });
-    return res.json(data);
-  } catch (err) {
-    console.error("getAllBookings:", err);
-    return res.status(500).json({ msg: "Server error" });
-  }
-};
-
 /**
- * Mark booking as paid (simulation) or update payment status.
- * Body: { payment_method?: string, set_status_to?: 'paid'|'pending'|'failed' }
+ * Memuat data vehicles, game_accounts, dan (opsional) users secara terpisah
+ * agar endpoint tidak bergantung pada foreign key schema cache PostgREST (PGRST200).
  */
-export const markPaid = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { payment_method = "manual", set_status_to = "paid" } = req.body;
+async function enrichBookings(supabaseClient, bookings, { includeUsers = false } = {}) {
+  const rows = Array.isArray(bookings) ? bookings : [];
+  if (rows.length === 0) return [];
 
-    // fetch booking owner
-    const bookingQ = await supabase.from("bookings").select("user_id").eq("id", id).single();
-    if (bookingQ.error) return res.status(404).json({ msg: bookingQ.error.message });
+  const vehicleIds = [...new Set(rows.map((r) => r.vehicle_id).filter((v) => v != null))];
+  const gameAccountIds = [...new Set(rows.map((r) => r.game_account_id).filter(Boolean))];
+  const userIds = includeUsers
+    ? [...new Set(rows.map((r) => r.user_id).filter((u) => u != null))]
+    : [];
 
-    const isOwner = String(bookingQ.data.user_id) === String(req.user?.id);
-    const isAdmin = req.user?.role === "admin";
-    if (!isOwner && !isAdmin) return res.status(403).json({ msg: "Forbidden" });
+  const [vehiclesRes, gameAccountsRes, usersRes] = await Promise.all([
+    vehicleIds.length
+      ? supabaseClient.from("vehicles").select("*").in("id", vehicleIds)
+      : Promise.resolve({ data: [], error: null }),
+    gameAccountIds.length
+      ? supabaseClient.from("game_accounts").select("*").in("id", gameAccountIds)
+      : Promise.resolve({ data: [], error: null }),
+    userIds.length
+      ? supabaseClient.from("users").select("id, username, email").in("id", userIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
 
-    const updates = {
-      payment_status: set_status_to,
-      payment_method,
-      // only set booking_status to 'active' or keep booked; choose simple logic:
-      booking_status: set_status_to === "paid" ? "booked" : "booked",
-      updated_at: new Date().toISOString()
+  if (vehiclesRes.error) throw vehiclesRes.error;
+  if (gameAccountsRes.error) throw gameAccountsRes.error;
+  if (usersRes.error) throw usersRes.error;
+
+  const vehicleById = new Map((vehiclesRes.data || []).map((v) => [String(v.id), v]));
+  const gameById = new Map((gameAccountsRes.data || []).map((g) => [String(g.id), g]));
+  const userById = new Map((usersRes.data || []).map((u) => [String(u.id), u]));
+
+  return rows.map((row) => {
+    const enriched = {
+      ...row,
+      vehicles: row.vehicle_id != null ? vehicleById.get(String(row.vehicle_id)) || null : null,
+      game_accounts: row.game_account_id ? gameById.get(String(row.game_account_id)) || null : null,
     };
 
-    const { data, error } = await supabase
-      .from("bookings")
-      .update(updates)
-      .eq("id", id)
-      .select()
-      .single();
+    if (includeUsers) {
+      const owner = row.user_id != null ? userById.get(String(row.user_id)) : null;
+      enriched.users = owner ? { username: owner.username, email: owner.email } : null;
+    }
 
-    if (error) return res.status(400).json({ msg: error.message });
+    return enriched;
+  });
+}
 
-    return res.json({ msg: "Booking updated", booking: data });
-  } catch (err) {
-    console.error("markPaid:", err);
-    return res.status(500).json({ msg: "Server error" });
-  }
-};
+export function getMyBookingsHandler(supabaseClient = supabase) {
+  return async (req, res) => {
+    try {
+      const user_id = Number(req.user?.id);
+      if (!user_id) return res.status(401).json({ msg: "Unauthorized" });
 
-export const getActiveBookings = async (req, res) => {
-  try {
-    // ambil booking yang sedang 'booked' atau 'active'
-    const { data, error } = await supabase
-      .from("bookings")
-      .select("id, booking_code, start_date, end_date, total_price, booking_status, vehicles(id,name,image_url), users(username)")
-      .in("booking_status", ["booked", "active"])
-      .order("start_date", { ascending: true })
-      .limit(20);
+      const { data, error } = await supabaseClient
+        .from("bookings")
+        .select("*")
+        .eq("user_id", user_id)
+        .order("created_at", { ascending: false });
 
-    if (error) return res.status(400).json({ msg: error.message });
-    // kembalikan minimal fields (aman untuk publik)
-    const publicData = data.map((r) => ({
-      id: r.id,
-      booking_code: r.booking_code,
-      start_date: r.start_date,
-      end_date: r.end_date,
-      booking_status: r.booking_status,
-      vehicle: r.vehicles ? { id: r.vehicles.id, name: r.vehicles.name, image_url: r.vehicles.image_url } : null,
-      renter: r.users?.username ? { username: r.users.username } : null
-    }));
-    return res.json(publicData);
-  } catch (err) {
-    console.error("getActiveBookings:", err);
-    return res.status(500).json({ msg: "Server error" });
-  }
-};
+      if (error) return res.status(400).json({ msg: error.message });
+
+      const enriched = await enrichBookings(supabaseClient, data);
+      return res.json(enriched);
+    } catch (err) {
+      console.error("getMyBookings:", err);
+      return res.status(500).json({ msg: err.message || "Server error" });
+    }
+  };
+}
+
+export const getMyBookings = getMyBookingsHandler(supabase);
+
+export function getAllBookingsHandler(supabaseClient = supabase) {
+  return async (req, res) => {
+    try {
+      // require admin
+      if (req.user?.role !== "admin") return res.status(403).json({ msg: "Forbidden" });
+
+      const { data, error } = await supabaseClient
+        .from("bookings")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (error) return res.status(400).json({ msg: error.message });
+
+      const enriched = await enrichBookings(supabaseClient, data, { includeUsers: true });
+      return res.json(enriched);
+    } catch (err) {
+      console.error("getAllBookings:", err);
+      return res.status(500).json({ msg: err.message || "Server error" });
+    }
+  };
+}
+
+export const getAllBookings = getAllBookingsHandler(supabase);
+
+/**
+ * Mark booking as paid (simulation) or update payment/completion status.
+ * Body: { payment_method?: string, set_status_to?: 'paid'|'pending'|'failed'|'completed' }
+ */
+export function markPaidHandler(supabaseClient = supabase) {
+  return async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { payment_method = "manual", set_status_to = "paid" } = req.body || {};
+
+      const allowedStatuses = ["paid", "pending", "failed", "completed"];
+      if (!allowedStatuses.includes(set_status_to)) {
+        return res.status(400).json({ msg: "Status pembayaran tidak valid." });
+      }
+
+      // fetch booking owner
+      const bookingQ = await supabaseClient
+        .from("bookings")
+        .select("user_id, payment_status")
+        .eq("id", id)
+        .single();
+      if (bookingQ.error) return res.status(404).json({ msg: bookingQ.error.message });
+
+      const isOwner = String(bookingQ.data.user_id) === String(req.user?.id);
+      const isAdmin = req.user?.role === "admin";
+      if (!isOwner && !isAdmin) return res.status(403).json({ msg: "Forbidden" });
+      if (set_status_to === "completed" && !isAdmin) {
+        return res.status(403).json({ msg: "Forbidden" });
+      }
+
+      const updates =
+        set_status_to === "completed"
+          ? {
+              booking_status: "completed",
+              payment_status: bookingQ.data.payment_status === "failed" ? "failed" : "paid",
+              payment_method,
+              updated_at: new Date().toISOString(),
+            }
+          : {
+              payment_status: set_status_to,
+              payment_method,
+              booking_status: "booked",
+              updated_at: new Date().toISOString(),
+            };
+
+      const { data, error } = await supabaseClient
+        .from("bookings")
+        .update(updates)
+        .eq("id", id)
+        .select()
+        .single();
+
+      if (error) return res.status(400).json({ msg: error.message });
+
+      return res.json({ msg: "Booking updated", booking: data });
+    } catch (err) {
+      console.error("markPaid:", err);
+      return res.status(500).json({ msg: "Server error" });
+    }
+  };
+}
+
+export const markPaid = markPaidHandler(supabase);
+
+export function getActiveBookingsHandler(supabaseClient = supabase) {
+  return async (req, res) => {
+    try {
+      // ambil booking yang sedang 'booked' atau 'active'
+      const { data, error } = await supabaseClient
+        .from("bookings")
+        .select("id, booking_code, user_id, vehicle_id, game_account_id, start_date, end_date, total_price, booking_status")
+        .in("booking_status", ["booked", "active"])
+        .order("start_date", { ascending: true })
+        .limit(20);
+
+      if (error) return res.status(400).json({ msg: error.message });
+
+      const enriched = await enrichBookings(supabaseClient, data, { includeUsers: true });
+      // kembalikan minimal fields (aman untuk publik)
+      const publicData = enriched.map((r) => ({
+        id: r.id,
+        booking_code: r.booking_code,
+        start_date: r.start_date,
+        end_date: r.end_date,
+        booking_status: r.booking_status,
+        vehicle: r.vehicles ? { id: r.vehicles.id, name: r.vehicles.name, image_url: r.vehicles.image_url } : null,
+        game_account: r.game_accounts
+          ? { id: r.game_accounts.id, name: r.game_accounts.name, image_url: r.game_accounts.image_url }
+          : null,
+        renter: r.users?.username ? { username: r.users.username } : null,
+      }));
+      return res.json(publicData);
+    } catch (err) {
+      console.error("getActiveBookings:", err);
+      return res.status(500).json({ msg: "Server error" });
+    }
+  };
+}
+
+export const getActiveBookings = getActiveBookingsHandler(supabase);

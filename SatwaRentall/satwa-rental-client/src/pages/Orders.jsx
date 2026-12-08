@@ -118,7 +118,7 @@ export default function Orders() {
           <div className="space-y-5">
             {orders.map((booking) => {
               const itemName = booking.vehicles?.name || booking.game_accounts?.name || "Item tidak tersedia";
-              const isGame = Boolean(booking.game_accounts?.name);
+              const isGame = Boolean(booking.game_accounts?.name || booking.game_account_id);
               return (
                 <article key={booking.id} className="rounded-2xl border border-stone-800 bg-stone-900 p-5 shadow-lg sm:p-6">
                   <div className="flex flex-col justify-between gap-4 border-b border-stone-800 pb-4 sm:flex-row sm:items-start">
@@ -150,17 +150,22 @@ export default function Orders() {
                       <p className="text-stone-500">Lokasi pengambilan</p>
                       <p className="mt-1 break-words font-medium">{booking.pickup_location || "—"}</p>
                     </div>
-                    <div>
-                      <p className="text-stone-500">Lokasi pengembalian</p>
-                      <p className="mt-1 break-words font-medium">{booking.dropoff_location || "—"}</p>
-                    </div>
+                    {(booking.dropoff_location || !isGame) && (
+                      <div>
+                        <p className="text-stone-500">Lokasi pengembalian</p>
+                        <p className="mt-1 break-words font-medium">{booking.dropoff_location || "—"}</p>
+                      </div>
+                    )}
                     <div>
                       <p className="text-stone-500">Total pembayaran</p>
                       <p className="mt-1 text-lg font-extrabold text-amber-500">{formatRupiah(booking.total_price)}</p>
                     </div>
                   </div>
 
-                  {booking.payment_status !== "paid" && booking.payment_status !== "failed" && (
+                  {booking.payment_status !== "paid" &&
+                    booking.payment_status !== "failed" &&
+                    booking.booking_status !== "completed" &&
+                    booking.booking_status !== "cancelled" && (
                     <div className="flex flex-col gap-3 border-t border-stone-800 pt-4 sm:flex-row sm:items-center sm:justify-between">
                       <p className="text-sm text-stone-400">Pembayaran untuk pesanan ini belum dikonfirmasi.</p>
                       <Link to={`/payment?bookingId=${booking.id}`} className="rounded-xl bg-amber-500 px-4 py-2.5 text-center text-sm font-bold text-stone-950 hover:bg-amber-400">

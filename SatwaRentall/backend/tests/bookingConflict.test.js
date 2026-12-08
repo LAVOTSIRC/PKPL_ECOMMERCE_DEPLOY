@@ -11,23 +11,31 @@ import {
 import {
   createBookingHandler,
   checkAvailabilityHandler,
+  getMyBookingsHandler,
+  getAllBookingsHandler,
+  markPaidHandler,
+  getActiveBookingsHandler,
 } from "../controllers/bookingController.js";
 
 /**
  * Mock in-memory Supabase client yang meniru chain query PostgREST
  * untuk menguji logika bentrok jadwal & stok secara terisolasi tanpa mengubah DB live.
  */
-function createMockSupabase({ vehicles = [], game_accounts = [], bookings = [] } = {}) {
+function createMockSupabase({ vehicles = [], game_accounts = [], bookings = [], users = [] } = {}) {
   const store = {
     vehicles: vehicles.map((v) => ({ ...v })),
     game_accounts: game_accounts.map((g) => ({ ...g })),
     bookings: bookings.map((b) => ({ ...b })),
+    users: users.map((u) => ({ ...u })),
   };
   let nextBookingId = 100;
 
   function buildTable(tableName) {
     const filters = [];
     let pendingInsert = null;
+    let pendingUpdate = null;
+    let orderSpec = null;
+    let limitCount = null;
     let expectSingle = false;
     let expectMaybeSingle = false;
 
@@ -55,6 +63,14 @@ function createMockSupabase({ vehicles = [], game_accounts = [], bookings = [] }
         filters.push((row) => row[col] >= val);
         return api;
       },
+      order(col, { ascending = true } = {}) {
+        orderSpec = { col, ascending };
+        return api;
+      },
+      limit(n) {
+        limitCount = n;
+        return api;
+      },
       or(expr) {
         // Mendukung pola "payment_status.is.null,payment_status.neq.failed"
         if (expr === "payment_status.is.null,payment_status.neq.failed") {
@@ -69,6 +85,10 @@ function createMockSupabase({ vehicles = [], game_accounts = [], bookings = [] }
           ...r,
         }));
         store[tableName].push(...pendingInsert);
+        return api;
+      },
+      update(patch) {
+        pendingUpdate = patch;
         return api;
       },
       single() {
@@ -89,16 +109,37 @@ function createMockSupabase({ vehicles = [], game_accounts = [], bookings = [] }
           filters.every((fn) => fn(row))
         );
 
+        if (pendingUpdate) {
+          const updated = matched.map((row) => Object.assign(row, pendingUpdate));
+          if (expectSingle) {
+            if (updated.length === 0) return Promise.resolve({ data: null, error: { message: "Row not found" } });
+            return Promise.resolve({ data: { ...updated[0] }, error: null });
+          }
+          return Promise.resolve({ data: updated.map((r) => ({ ...r })), error: null });
+        }
+
+        let result = matched;
+        if (orderSpec) {
+          const { col, ascending } = orderSpec;
+          result = [...result].sort((a, b) => {
+            if (a[col] === b[col]) return 0;
+            return ascending ? (a[col] > b[col] ? 1 : -1) : (a[col] < b[col] ? 1 : -1);
+          });
+        }
+        if (typeof limitCount === "number") {
+          result = result.slice(0, limitCount);
+        }
+
         if (expectSingle) {
-          if (matched.length === 0) {
+          if (result.length === 0) {
             return Promise.resolve({ data: null, error: { message: "Row not found" } });
           }
-          return Promise.resolve({ data: matched[0], error: null });
+          return Promise.resolve({ data: result[0], error: null });
         }
         if (expectMaybeSingle) {
-          return Promise.resolve({ data: matched[0] || null, error: null });
+          return Promise.resolve({ data: result[0] || null, error: null });
         }
-        return Promise.resolve({ data: matched, error: null });
+        return Promise.resolve({ data: result, error: null });
       },
       then(resolve, reject) {
         return api.execute().then(resolve, reject);
@@ -530,4 +571,120 @@ test("Endpoint checkAvailability mengembalikan 200 saat tersedia dan 409 saat ja
   assert.equal(resFree.body.available, true);
   assert.equal(resFree.body.duration_days, 3);
   assert.equal(resFree.body.price_per_day, 120000);
+});
+
+// =========================================================================
+// 3. RETRIEVAL & PAYMENT FLOW TESTS (PGRST200-SAFE ENRICHMENT + MARK PAID)
+// =========================================================================
+test("getMyBookings dan getAllBookings memperkaya data vehicles, game_accounts, dan users tanpa FK join", async () => {
+  const gameId = "74ff0ef9-7128-409c-90e7-16512b0b39cf";
+  const mockDb = createMockSupabase({
+    users: [
+      { id: 10, username: "rendy", email: "rendy@example.com", role: "user" },
+      { id: 20, username: "budi", email: "budi@example.com", role: "user" },
+    ],
+    vehicles: [{ id: 2, name: "Laptop Acer Aspire 7", price_per_day: 80000, image_url: "laptop.jpg" }],
+    game_accounts: [{ id: gameId, name: "Phasmophobia Prestige XII", game: "Phasmophobia", price_per_day: 25000, image_url: "phas.jpg" }],
+    bookings: [
+      {
+        id: 1,
+        user_id: 10,
+        vehicle_id: null,
+        game_account_id: gameId,
+        booking_code: "BK-20261208-0001",
+        start_date: "2099-08-01",
+        end_date: "2099-08-02",
+        total_price: 50000,
+        payment_status: "pending",
+        booking_status: "booked",
+        created_at: "2026-12-08T10:00:00Z",
+      },
+      {
+        id: 2,
+        user_id: 20,
+        vehicle_id: 2,
+        game_account_id: null,
+        booking_code: "BK-20261208-0002",
+        start_date: "2099-08-03",
+        end_date: "2099-08-04",
+        total_price: 160000,
+        payment_status: "paid",
+        booking_status: "booked",
+        created_at: "2026-12-08T11:00:00Z",
+      },
+    ],
+  });
+
+  const getMyBookings = getMyBookingsHandler(mockDb);
+  const myRes = createMockRes();
+  await getMyBookings({ user: { id: 10, role: "user" } }, myRes);
+  assert.equal(myRes.statusCode, 200);
+  assert.equal(myRes.body.length, 1);
+  assert.equal(myRes.body[0].game_accounts.name, "Phasmophobia Prestige XII");
+  assert.equal(myRes.body[0].vehicles, null);
+
+  const getAllBookings = getAllBookingsHandler(mockDb);
+  const deniedRes = createMockRes();
+  await getAllBookings({ user: { id: 10, role: "user" } }, deniedRes);
+  assert.equal(deniedRes.statusCode, 403);
+
+  const adminRes = createMockRes();
+  await getAllBookings({ user: { id: 1, role: "admin" } }, adminRes);
+  assert.equal(adminRes.statusCode, 200);
+  assert.equal(adminRes.body.length, 2);
+  assert.equal(adminRes.body[0].users.username, "budi");
+  assert.equal(adminRes.body[0].vehicles.name, "Laptop Acer Aspire 7");
+  assert.equal(adminRes.body[1].users.username, "rendy");
+  assert.equal(adminRes.body[1].game_accounts.name, "Phasmophobia Prestige XII");
+
+  const getActive = getActiveBookingsHandler(mockDb);
+  const activeRes = createMockRes();
+  await getActive({}, activeRes);
+  assert.equal(activeRes.statusCode, 200);
+  assert.equal(activeRes.body.length, 2);
+  assert.equal(activeRes.body[0].game_account.name, "Phasmophobia Prestige XII");
+  assert.equal(activeRes.body[1].vehicle.name, "Laptop Acer Aspire 7");
+});
+
+test("markPaid memperbarui status pembayaran pemilik dan status selesai oleh admin", async () => {
+  const mockDb = createMockSupabase({
+    bookings: [
+      { id: 55, user_id: 10, payment_status: "pending", booking_status: "booked", payment_method: null },
+    ],
+  });
+  const markPaid = markPaidHandler(mockDb);
+
+  // User lain ditolak 403
+  const otherRes = createMockRes();
+  await markPaid({ params: { id: 55 }, user: { id: 99, role: "user" }, body: { payment_method: "qris" } }, otherRes);
+  assert.equal(otherRes.statusCode, 403);
+
+  // Pemilik berhasil konfirmasi QRIS -> paid
+  const payRes = createMockRes();
+  await markPaid(
+    { params: { id: 55 }, user: { id: 10, role: "user" }, body: { payment_method: "qris", set_status_to: "paid" } },
+    payRes
+  );
+  assert.equal(payRes.statusCode, 200);
+  assert.equal(payRes.body.booking.payment_status, "paid");
+  assert.equal(payRes.body.booking.payment_method, "qris");
+  assert.equal(payRes.body.booking.booking_status, "booked");
+
+  // User biasa tidak boleh menandai completed
+  const userCompleteRes = createMockRes();
+  await markPaid(
+    { params: { id: 55 }, user: { id: 10, role: "user" }, body: { set_status_to: "completed" } },
+    userCompleteRes
+  );
+  assert.equal(userCompleteRes.statusCode, 403);
+
+  // Admin menandai completed -> booking_status menjadi completed
+  const adminCompleteRes = createMockRes();
+  await markPaid(
+    { params: { id: 55 }, user: { id: 1, role: "admin" }, body: { payment_method: "admin_update", set_status_to: "completed" } },
+    adminCompleteRes
+  );
+  assert.equal(adminCompleteRes.statusCode, 200);
+  assert.equal(adminCompleteRes.body.booking.booking_status, "completed");
+  assert.equal(adminCompleteRes.body.booking.payment_status, "paid");
 });
