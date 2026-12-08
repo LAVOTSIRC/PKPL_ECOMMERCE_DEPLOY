@@ -1,0 +1,604 @@
+=====================================================================
+TEST API - SATWARENTALL (PKPL KELOMPOK 3 KELAS C)
+Pengujian Endpoint Backend (Express + Supabase)
+=====================================================================
+
+Penguji            : Juan Carlos Simanungkalit (QA Lead Iterasi 1)
+Base URL lokal     : http://localhost:5000
+Base URL produksi  : https://satwa-rental.vercel.app (sesuaikan alamat API)
+Tool               : curl / Postman / Thunder Client
+Cara jalankan      : cd backend, npm install, isi .env (SUPABASE_URL,
+                     SUPABASE_KEY, JWT_SECRET), lalu npm run dev
+
+Petunjuk pengisian:
+  Kolom "Hasil Aktual" dan "Status" diisi SETELAH endpoint benar-benar
+  dijalankan. Status: LULUS atau GAGAL. Jika GAGAL, catat di GitHub
+  Issues dengan 6 isian wajib dan tulis nomor Issue di kolom Catatan.
+
+Variabel yang dipakai di contoh perintah:
+  USER_TOKEN  = token hasil login akun role user
+  ADMIN_TOKEN = token hasil login akun role admin
+
+
+=====================================================================
+BAGIAN 1. ENDPOINT AKUN (ITERASI 1)
+=====================================================================
+
+---------------------------------------------------------------------
+AUTH-01  Daftar dengan data valid
+---------------------------------------------------------------------
+Endpoint   : POST /api/auth/register
+Perintah   : curl -X POST http://localhost:5000/api/auth/register
+             -H "Content-Type: application/json"
+             -d '{"username":"qa_juan","email":"qa_juan@mail.com","password":"Rahasia123"}'
+Diharapkan : Status 200, pesan "Registered successfully"
+Hasil Aktual : HTTP 200 {"msg":"Registered successfully"}
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+AUTH-02  Daftar dengan body kosong
+---------------------------------------------------------------------
+Endpoint   : POST /api/auth/register
+Perintah   : curl -X POST http://localhost:5000/api/auth/register
+             -H "Content-Type: application/json" -d '{}'
+Diharapkan : Status 400 dengan pesan validasi yang jelas
+Catatan awal dari baca kode: authController.register langsung memanggil
+             bcrypt.hash(password) tanpa cek. Jika password kosong,
+             kemungkinan server error atau crash. Verifikasi saat tes.
+Hasil Aktual : server berhenti/crash (exit code 1) | log server: Error("Illegal arguments: " + typeof password + ", " + typeof salt),
+Status       : GAGAL
+Catatan      :
+
+---------------------------------------------------------------------
+AUTH-03  Daftar dengan format email salah
+---------------------------------------------------------------------
+Endpoint   : POST /api/auth/register
+Input      : {"username":"x","email":"bukan-email","password":"Rahasia123"}
+Diharapkan : Status 400, ditolak karena format email tidak valid
+Catatan awal: tidak ada validasi format email di controller.
+Hasil Aktual : HTTP 200 {"msg":"Registered successfully"} (format email tidak divalidasi di kode)
+Status       : GAGAL
+Catatan      :
+
+---------------------------------------------------------------------
+AUTH-04  Daftar dengan password terlalu pendek
+---------------------------------------------------------------------
+Endpoint   : POST /api/auth/register
+Input      : {"username":"x","email":"x@mail.com","password":"1"}
+Diharapkan : Status 400, ditolak (aturan minimal panjang password)
+Hasil Aktual : HTTP 200 {"msg":"Registered successfully"} (password 1 karakter diterima)
+Status       : GAGAL
+Catatan      :
+
+---------------------------------------------------------------------
+AUTH-05  Daftar dengan email yang sudah terdaftar
+---------------------------------------------------------------------
+Endpoint   : POST /api/auth/register
+Input      : ulangi data AUTH-01
+Diharapkan : Status 400, pesan email sudah dipakai
+Hasil Aktual : Bergantung pada unique constraint kolom email di Supabase asli; kode tidak mengecek duplikat sendiri. Uji manual di Supabase.
+Status       : BELUM DIUJI
+Catatan      :
+
+---------------------------------------------------------------------
+AUTH-06  Daftar sambil mencoba menyisipkan role admin
+---------------------------------------------------------------------
+Endpoint   : POST /api/auth/register
+Input      : {"username":"hacker","email":"h@mail.com","password":"Rahasia123","role":"admin"}
+Diharapkan : Akun terbentuk dengan role "user" (field role diabaikan)
+Cara cek   : login lalu lihat field role pada respons
+Hasil Aktual : register 200; login role = user
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+AUTH-07  Password tersimpan dalam bentuk hash
+---------------------------------------------------------------------
+Cara cek   : buka tabel users di Supabase, lihat kolom password akun
+             AUTH-01
+Diharapkan : berupa hash bcrypt (diawali $2a$ atau $2b$), bukan teks asli
+Hasil Aktual : kolom password diawali $2b$ (hash bcrypt)
+Status       : LULUS
+Catatan      : bukti ini juga dipakai untuk uji keamanan Iterasi 3
+
+---------------------------------------------------------------------
+AUTH-08  Login dengan data benar
+---------------------------------------------------------------------
+Endpoint   : POST /api/auth/login
+Input      : {"email":"qa_juan@mail.com","password":"Rahasia123"}
+Diharapkan : Status 200, ada "token" dan "user", field password TIDAK
+             ada di objek user
+Hasil Aktual : HTTP 200; token ada: true; field password di user: false
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+AUTH-09  Login dengan password salah
+---------------------------------------------------------------------
+Endpoint   : POST /api/auth/login
+Input      : {"email":"qa_juan@mail.com","password":"salah"}
+Diharapkan : Status 400, pesan "Invalid email or password"
+Hasil Aktual : HTTP 400 {"msg":"Invalid email or password"}
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+AUTH-10  Login dengan email tidak terdaftar
+---------------------------------------------------------------------
+Endpoint   : POST /api/auth/login
+Input      : {"email":"tidakada@mail.com","password":"apapun"}
+Diharapkan : Status 400, pesan sama dengan AUTH-09 (tidak membocorkan
+             apakah email ada atau tidak)
+Hasil Aktual : HTTP 400 {"msg":"Invalid email or password"} (pesan sama dengan AUTH-09)
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+AUTH-11  Login dengan body kosong
+---------------------------------------------------------------------
+Endpoint   : POST /api/auth/login
+Input      : {}
+Diharapkan : Status 400, server tidak crash
+Hasil Aktual : HTTP 400 {"msg":"Invalid email or password"}
+Status       : LULUS
+Catatan      :
+
+
+=====================================================================
+BAGIAN 2. PROTEKSI ROLE ADMIN (ITERASI 1)
+=====================================================================
+
+---------------------------------------------------------------------
+ADM-01  Akses daftar user tanpa token
+---------------------------------------------------------------------
+Endpoint   : GET /api/users
+Diharapkan : Status 401, "No token provided"
+Hasil Aktual : HTTP 401 {"msg":"No token provided"}
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+ADM-02  Akses daftar user dengan token user biasa
+---------------------------------------------------------------------
+Endpoint   : GET /api/users
+Header     : Authorization: Bearer USER_TOKEN
+Diharapkan : Status 403, "Admins only"
+Hasil Aktual : HTTP 403 {"msg":"Admins only"}
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+ADM-03  Akses daftar user dengan token admin
+---------------------------------------------------------------------
+Endpoint   : GET /api/users
+Header     : Authorization: Bearer ADMIN_TOKEN
+Diharapkan : Status 200, daftar user (id, username, email, role) tanpa
+             kolom password
+Hasil Aktual : HTTP 200; 6 user; field password muncul: false
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+ADM-04  Akses dengan token palsu atau rusak
+---------------------------------------------------------------------
+Endpoint   : GET /api/users
+Header     : Authorization: Bearer abc.def.ghi
+Diharapkan : Status 401, "Invalid token"
+Hasil Aktual : HTTP 401 {"msg":"Invalid token"}
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+ADM-05  User biasa menambah kendaraan
+---------------------------------------------------------------------
+Endpoint   : POST /api/vehicles
+Header     : Authorization: Bearer USER_TOKEN
+Diharapkan : Status 403
+Hasil Aktual : HTTP 403 {"msg":"Admins only"}
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+ADM-06  User biasa mengubah atau menghapus kendaraan
+---------------------------------------------------------------------
+Endpoint   : PUT dan DELETE /api/vehicles/:id
+Header     : Authorization: Bearer USER_TOKEN
+Diharapkan : Status 403 untuk keduanya, data tidak berubah
+Hasil Aktual : PUT 403, DELETE 403; data kendaraan 1 tetap "Honda Vario"
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+ADM-07  User biasa mengelola akun game (tambah, ubah, hapus)
+---------------------------------------------------------------------
+Endpoint   : POST, PUT, DELETE /api/game-accounts
+Header     : Authorization: Bearer USER_TOKEN
+Diharapkan : Status 403 untuk ketiganya
+Hasil Aktual : POST 403, PUT 403, DELETE 403
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+ADM-08  User biasa membuka semua pesanan
+---------------------------------------------------------------------
+Endpoint   : GET /api/bookings/all
+Header     : Authorization: Bearer USER_TOKEN
+Diharapkan : Status 403, "Forbidden"
+Hasil Aktual : HTTP 403 {"msg":"Forbidden"}
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+ADM-09  Admin menambah kendaraan dengan data valid
+---------------------------------------------------------------------
+Endpoint   : POST /api/vehicles
+Header     : Authorization: Bearer ADMIN_TOKEN
+Input      : {"name":"Test Motor","type":"motor","price_per_day":100000,
+              "image_url":"https://example.com/a.jpg"}
+Diharapkan : Status 200, "Vehicle created", data muncul di katalog
+Catatan    : hapus data uji ini setelah selesai
+Hasil Aktual : HTTP 200; muncul di katalog: true
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+ADM-10  Admin menambah kendaraan dengan harga negatif atau kosong
+---------------------------------------------------------------------
+Endpoint   : POST /api/vehicles
+Input      : {"name":"Test","type":"motor","price_per_day":-5000}
+Diharapkan : Status 400 (harga harus lebih dari 0)
+Catatan awal: tidak ada validasi input di vehicleController.
+Hasil Aktual : HTTP 200 {"msg":"Vehicle created","data":[{"id":4,"created_at":"2026-12-08T08:28:26.949Z","name":"Test","type":"motor","price_per_day":-5000,"specification":[],"images...
+Status       : GAGAL
+Catatan      :
+
+
+=====================================================================
+BAGIAN 3. ENDPOINT KATALOG (ITERASI 1)
+=====================================================================
+
+---------------------------------------------------------------------
+KAT-01  Ambil semua kendaraan
+---------------------------------------------------------------------
+Endpoint   : GET /api/vehicles
+Diharapkan : Status 200, array berisi data kendaraan (termasuk data
+             baru yang ditambah El Fahreza di Supabase)
+Hasil Aktual : HTTP 200; 4 item (data MOCK, bukan data Supabase asli)
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+KAT-02  Ambil kendaraan berdasarkan ID yang ada
+---------------------------------------------------------------------
+Endpoint   : GET /api/vehicles/1
+Diharapkan : Status 200, satu objek kendaraan
+Hasil Aktual : HTTP 200 {"id":1,"name":"Honda Vario","type":"motor","price_per_day":100000,"image_url":"a.jpg","specification":[],"images":[]}
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+KAT-03  Ambil kendaraan dengan ID yang tidak ada
+---------------------------------------------------------------------
+Endpoint   : GET /api/vehicles/999999
+Diharapkan : Status 404, "Vehicle not found"
+Hasil Aktual : HTTP 404 {"msg":"Vehicle not found"}
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+KAT-04  Ambil kendaraan dengan ID tidak valid
+---------------------------------------------------------------------
+Endpoint   : GET /api/vehicles/abc
+Diharapkan : Status 404 atau 400, server tidak crash
+Hasil Aktual : HTTP 404 {"msg":"Vehicle not found"} (di mock; Postgres asli akan error tipe integer, kode tetap membalas 404)
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+KAT-05  Ambil semua akun game
+---------------------------------------------------------------------
+Endpoint   : GET /api/game-accounts
+Diharapkan : Status 200, array berisi akun game
+Hasil Aktual : HTTP 200; 1 item (data MOCK)
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+KAT-06  Ambil akun game berdasarkan ID ada dan tidak ada
+---------------------------------------------------------------------
+Endpoint   : GET /api/game-accounts/1 dan GET /api/game-accounts/999999
+Diharapkan : 200 untuk yang ada, 404 "Game account not found" untuk
+             yang tidak ada
+Hasil Aktual : ID 1 -> 200; ID 999999 -> 404 {"msg":"Game account not found"}
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+KAT-07  Struktur data katalog lengkap
+---------------------------------------------------------------------
+Cara cek   : periksa respons KAT-01 dan KAT-05
+Diharapkan : tiap item memiliki name, price_per_day, image_url yang
+             terisi (tidak null) agar tampil rapi di halaman katalog
+Hasil Aktual : Perlu data asli di Supabase (cek name, price_per_day, image_url tidak null). Jalankan manual setelah punya akses.
+Status       : BELUM DIUJI
+Catatan      :
+
+---------------------------------------------------------------------
+KAT-08  Pencarian katalog di halaman
+---------------------------------------------------------------------
+Cara cek   : buka halaman Vehicles dan GameAccounts, ketik kata kunci
+             yang ada, lalu kata kunci yang tidak ada
+Diharapkan : hasil tersaring sesuai kata kunci, pesan kosong jika tidak
+             ada hasil
+Hasil Aktual : Pengujian tampilan (frontend). Jalankan manual di halaman Vehicles dan GameAccounts.
+Status       : BELUM DIUJI
+Catatan      :
+
+---------------------------------------------------------------------
+KAT-09  Endpoint root server
+---------------------------------------------------------------------
+Endpoint   : GET /
+Diharapkan : Status 200, "SatwaRental API is running..."
+Hasil Aktual : HTTP 200 SatwaRental API is running...
+Status       : LULUS
+Catatan      :
+
+
+=====================================================================
+BAGIAN 4. UJI INTEGRASI KERANJANG KE PESANAN (ITERASI 2)
+=====================================================================
+
+Catatan: keranjang memakai localStorage di sisi klien, jadi bagian API
+yang diuji adalah penyimpanan pesanan ke database.
+
+---------------------------------------------------------------------
+BKG-01  Buat pesanan tanpa login
+---------------------------------------------------------------------
+Endpoint   : POST /api/bookings
+Diharapkan : Status 401
+Hasil Aktual : HTTP 401 {"msg":"No token provided"}
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+BKG-02  Buat pesanan kendaraan dengan data valid
+---------------------------------------------------------------------
+Endpoint   : POST /api/bookings
+Header     : Authorization: Bearer USER_TOKEN
+Input      : {"vehicle_id":1,"start_date":"2026-12-20","end_date":"2026-12-22",
+              "total_price":300000,"pickup_location":"Medan",
+              "dropoff_location":"Medan"}
+Diharapkan : Status 201, ada booking_code format BK-YYYYMMDD-XXXX,
+             payment_status "pending", booking_status "booked"
+Cara cek   : data tersimpan di tabel bookings Supabase dan sesuai input
+Hasil Aktual : HTTP 201; kode BK-20261208-5700; payment pending; booking booked; tersimpan di DB
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+BKG-03  Buat pesanan akun game dengan data valid
+---------------------------------------------------------------------
+Endpoint   : POST /api/bookings
+Input      : {"game_account_id":1,"start_date":"2026-12-20","end_date":"2026-12-21",
+              "total_price":50000}
+Diharapkan : Status 201, vehicle_id bernilai null
+Hasil Aktual : HTTP 201; vehicle_id = null
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+BKG-04  Pesanan tanpa kendaraan maupun akun game (keranjang kosong)
+---------------------------------------------------------------------
+Input      : {"start_date":"2026-12-20","end_date":"2026-12-22","total_price":1000}
+Diharapkan : Status 400, "Missing required fields" (terkait TC-01)
+Hasil Aktual : HTTP 400 {"msg":"Missing required fields"}
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+BKG-05  Pesanan tanpa tanggal
+---------------------------------------------------------------------
+Input      : {"vehicle_id":1,"total_price":1000}
+Diharapkan : Status 400 (terkait TC-03)
+Hasil Aktual : HTTP 400 {"msg":"Missing required fields"}
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+BKG-06  Manipulasi harga: total_price diubah jadi sangat kecil
+---------------------------------------------------------------------
+Input      : {"vehicle_id":1,"start_date":"2026-12-20","end_date":"2026-12-25",
+              "total_price":1}
+Diharapkan : server menghitung ulang harga dari price_per_day x jumlah
+             hari, lalu menolak atau mengabaikan nilai dari klien
+Catatan awal: controller memakai total_price dari body apa adanya.
+             Perkiraan hasil: GAGAL (Issue, keparahan Tinggi).
+Hasil Aktual : HTTP 201 {"msg":"Booking created","booking":{"id":3,"created_at":"2026-12-08T08:28:26.976Z","user_id":2,"vehicle_id":1,"game_account_id":null,"booking_code":"BK-202612...
+Status       : GAGAL
+Catatan      :
+
+---------------------------------------------------------------------
+BKG-07  Manipulasi harga: total_price negatif
+---------------------------------------------------------------------
+Input      : {"vehicle_id":1,"start_date":"2026-12-20","end_date":"2026-12-25",
+              "total_price":-100000}
+Diharapkan : Status 400
+Hasil Aktual : HTTP 201 {"msg":"Booking created","booking":{"id":4,"created_at":"2026-12-08T08:28:26.978Z","user_id":2,"vehicle_id":1,"game_account_id":null,"booking_code":"BK-202612...
+Status       : GAGAL
+Catatan      :
+
+---------------------------------------------------------------------
+BKG-08  Tanggal selesai lebih awal dari tanggal mulai
+---------------------------------------------------------------------
+Input      : {"vehicle_id":1,"start_date":"2026-12-25","end_date":"2026-12-20",
+              "total_price":100000}
+Diharapkan : Status 400
+Catatan awal: tidak ada validasi urutan tanggal.
+Hasil Aktual : HTTP 201 {"msg":"Booking created","booking":{"id":5,"created_at":"2026-12-08T08:28:26.980Z","user_id":2,"vehicle_id":1,"game_account_id":null,"booking_code":"BK-202612...
+Status       : GAGAL
+Catatan      :
+
+---------------------------------------------------------------------
+BKG-09  Sewa ganda unit yang sama di tanggal yang sama (TC-02)
+---------------------------------------------------------------------
+Langkah    : kirim BKG-02 dua kali dengan vehicle_id dan tanggal sama
+Diharapkan : permintaan kedua ditolak karena bentrok jadwal
+Catatan awal: belum ada cek bentrok di bookingController (tugas El
+             Fahreza di Iterasi 2).
+Hasil Aktual : pesanan 1: HTTP 201; pesanan 2 (unit & tanggal sama, akun lain): HTTP 201 BK-20261208-9819
+Status       : GAGAL
+Catatan      :
+
+---------------------------------------------------------------------
+BKG-10  Pesanan dengan vehicle_id yang tidak ada
+---------------------------------------------------------------------
+Input      : vehicle_id 999999 dengan data lain valid
+Diharapkan : Status 400 atau 404
+Hasil Aktual : Bergantung foreign key di Supabase asli (mock tidak memiliki FK). Uji manual dengan vehicle_id 999999.
+Status       : BELUM DIUJI
+Catatan      :
+
+---------------------------------------------------------------------
+BKG-11  Lihat pesanan milik sendiri
+---------------------------------------------------------------------
+Endpoint   : GET /api/bookings/me
+Header     : Authorization: Bearer USER_TOKEN
+Diharapkan : Status 200, hanya pesanan milik user tersebut
+Hasil Aktual : HTTP 200; 1 pesanan, semua milik user tersebut: true
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+BKG-12  Admin melihat semua pesanan
+---------------------------------------------------------------------
+Endpoint   : GET /api/bookings/all
+Header     : Authorization: Bearer ADMIN_TOKEN
+Diharapkan : Status 200, semua pesanan beserta username dan email
+Hasil Aktual : HTTP 200; 7 pesanan, memuat username & email
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+BKG-13  Bayar pesanan milik sendiri
+---------------------------------------------------------------------
+Endpoint   : PATCH /api/bookings/:id/pay
+Header     : Authorization: Bearer USER_TOKEN (pemilik pesanan)
+Input      : {"payment_method":"qris"}
+Diharapkan : Status 200, payment_status menjadi "paid"
+Hasil Aktual : HTTP 200; payment_status = paid
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+BKG-14  Bayar pesanan milik user lain (TC-05)
+---------------------------------------------------------------------
+Endpoint   : PATCH /api/bookings/:id/pay
+Header     : Authorization: Bearer USER_TOKEN milik akun LAIN
+Diharapkan : Status 403, "Forbidden"
+Hasil Aktual : HTTP 403 {"msg":"Forbidden"}
+Status       : LULUS
+Catatan      :
+
+---------------------------------------------------------------------
+BKG-15  User mengisi status pembayaran sembarang
+---------------------------------------------------------------------
+Endpoint   : PATCH /api/bookings/:id/pay
+Input      : {"set_status_to":"hacked"}
+Diharapkan : Status 400, hanya nilai yang sah (paid, pending, failed)
+             yang diterima, dan user biasa tidak boleh menandai lunas
+             tanpa verifikasi
+Catatan awal: markPaid menerima set_status_to apa saja dari body, dan
+             pemilik pesanan bisa langsung menandai "paid" sendiri.
+Hasil Aktual : HTTP 200 {"msg":"Booking updated","booking":{"id":1,"created_at":"2026-12-08T08:28:26.966Z","user_id":2,"vehicle_id":1,"game_account_id":null,"booking_code":"BK-202612...
+Status       : GAGAL
+Catatan      :
+
+---------------------------------------------------------------------
+BKG-16  Endpoint pesanan aktif publik
+---------------------------------------------------------------------
+Endpoint   : GET /api/bookings/active (tanpa token)
+Diharapkan : Status 200, data tidak membocorkan informasi pribadi
+Catatan awal: respons memuat username penyewa untuk publik. Nilai
+             sebagai temuan privasi (keparahan Sedang/Rendah) jika
+             tim menganggapnya tidak diinginkan.
+Hasil Aktual : HTTP 200; 7 data publik; field renter.username terlihat: true
+Status       : GAGAL
+Catatan      :
+
+
+=====================================================================
+BAGIAN 5. DAFTAR DUGAAN BUG DARI PEMBACAAN KODE (WAJIB DIVERIFIKASI)
+=====================================================================
+
+Daftar ini berasal dari membaca kode backend, bukan dari hasil
+menjalankan aplikasi. Jadikan Issue hanya jika terbukti saat dites.
+
+No  Modul            Dugaan Masalah                          Tes Terkait  Keparahan
+1   authController   register tanpa validasi input kosong,    AUTH-02      Tinggi
+                     bcrypt.hash dipanggil dengan undefined
+2   authController   tidak ada cek format email dan panjang  AUTH-03,04   Sedang
+                     password
+3   bookingController total_price dipercaya dari klien        BKG-06,07    Tinggi
+4   bookingController tidak ada validasi urutan tanggal       BKG-08       Sedang
+5   bookingController tidak ada cek bentrok jadwal (TC-02)    BKG-09       Tinggi
+6   bookingController markPaid menerima status sembarang dan  BKG-15       Tinggi
+                     pemilik bisa menandai lunas sendiri
+7   bookingController endpoint publik /active menampilkan     BKG-16       Rendah
+                     username penyewa
+8   vehicle/game     tidak ada validasi harga negatif atau    ADM-10       Sedang
+    Controller       field wajib saat admin menambah data
+
+
+=====================================================================
+BAGIAN 6. REKAP HASIL
+=====================================================================
+
+Total skenario     : 46 (Bagian 1-4)
+Lulus              : 32
+Gagal              : 10
+Persentase lulus   : 76.2% dari 42 skenario yang sudah diuji (4 belum diuji)
+Issue dibuat       :
+Issue sudah Closed :
+
+Tanggal pengujian  : 8 Desember 2026
+Penguji            : Juan Carlos Simanungkalit
+
+=====================================================================
+
+=====================================================================
+CATATAN METODE PENGUJIAN
+=====================================================================
+
+Tes pada file ini dijalankan terhadap KODE ASLI backend (server Express,
+routes, controller, middleware) yang sama dengan di repositori. Satu hal
+yang berbeda: database Supabase diganti database tiruan di memori,
+karena Supabase asli dan file .env tidak tersedia saat pengujian.
+
+Akibatnya:
+1. Hasil yang menyangkut logika kode (validasi, proteksi role, JWT,
+   hash password, aturan pesanan) sah dan bisa dipercaya.
+2. Hasil yang menyangkut isi data katalog adalah data contoh, bukan data
+   Supabase asli.
+3. Skenario AUTH-05, BKG-10, KAT-07, dan KAT-08 ditandai BELUM DIUJI
+   karena bergantung pada constraint/foreign key/data asli di Supabase
+   atau tampilan frontend. Jalankan manual di lingkungan kelompok.
+4. Untuk bukti Laporan Akhir, ulangi tes memakai server dan Supabase
+   kelompok sendiri, lalu ambil screenshot Postman/curl. Hasil di sini
+   bisa dijadikan acuan hasil yang diharapkan.
+
+Temuan penting dari pengujian:
+1. AUTH-02: mengirim body kosong ke /api/auth/register membuat proses
+   server BERHENTI (crash, exit code 1) karena bcrypt.hash menerima
+   nilai kosong dan error tidak ditangkap. Ini bug paling serius.
+2. BKG-06 dan BKG-07: harga dari klien disimpan apa adanya, termasuk
+   total_price 1 dan nilai negatif.
+3. BKG-09: unit dan tanggal sama bisa dipesan dua kali (tidak ada cek
+   bentrok).
+4. BKG-15: status pembayaran bisa diisi sembarang, dan pemilik bisa
+   menandai pesanan lunas sendiri.
+5. BKG-08, AUTH-03, AUTH-04, ADM-10: validasi tanggal, email, password,
+   dan harga belum ada.
+6. BKG-16: endpoint publik menampilkan username penyewa.
+
+=====================================================================
