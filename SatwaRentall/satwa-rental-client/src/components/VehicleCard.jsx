@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import AddToCart from "./AddToCart";
 
 const FALLBACK_IMAGE = "https://placehold.co/800x500/292524/f59e0b?text=Kendaraan+SatwaRentall";
 
@@ -53,6 +54,7 @@ export default function VehicleCard({ v }) {
         <button type="button" onClick={() => navigate(`/vehicles/${v.id}`)} className="mt-5 w-full rounded-xl bg-amber-600 px-4 py-3 font-bold text-stone-950 transition hover:bg-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-300 focus:ring-offset-2 focus:ring-offset-stone-800">
           Lihat Detail & Sewa
         </button>
+        <AddToCart type="vehicle" item={v} />
       </div>
     </article>
   );

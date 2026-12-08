@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { removeCartItem } from "../lib/cart";
 
 const API = import.meta.env.VITE_API_URL;
 
 export default function BookingGame() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const [account, setAccount] = useState(null);
   const [tanggalMulai, setTanggalMulai] = useState("");
   const [tanggalSelesai, setTanggalSelesai] = useState("");
@@ -54,7 +55,6 @@ export default function BookingGame() {
       game_account_id: account.id,
       start_date: tanggalMulai,
       end_date: tanggalSelesai,
-      total_price: totalHarga,
     };
 
     try {
@@ -70,7 +70,11 @@ export default function BookingGame() {
       const data = await res.json();
       if (!res.ok) return alert(data.msg || "Gagal membuat booking.");
 
-      // redirect to payment with booking id
+      try {
+        removeCartItem(user.id, "game", id);
+      } catch (error) {
+        console.warn("Keranjang gagal diperbarui setelah pemesanan.", error);
+      }
       navigate(`/payment?bookingId=${data.booking.id}`);
     } catch (err) {
       console.error(err);

@@ -13,15 +13,41 @@ function genBookingCode() {
   return `BK-${y}${m}${day}-${random}`;
 }
 
+function parseRentalDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== value) return NaN;
+  return timestamp;
+}
+
 export const createBooking = async (req, res) => {
   try {
     // req.user set by your authMiddleware (decoded jwt => must include id and role)
     const user_id = Number(req.user?.id);
     if (!user_id) return res.status(401).json({ msg: "Unauthorized" });
 
-    const { vehicle_id, game_account_id, start_date, end_date, total_price, pickup_location, dropoff_location } = req.body;
-    if ((!vehicle_id && !game_account_id) || !start_date || !end_date || !total_price) {
-      return res.status(400).json({ msg: "Missing required fields" });
+    const { vehicle_id, game_account_id, start_date, end_date, pickup_location, dropoff_location } = req.body || {};
+    if (Boolean(vehicle_id) === Boolean(game_account_id)) {
+      return res.status(400).json({ msg: "Pilih satu barang atau akun game." });
+    }
+    const start = parseRentalDate(start_date);
+    const end = parseRentalDate(end_date);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
+      return res.status(400).json({ msg: "Rentang tanggal sewa tidak valid." });
+    }
+
+    const { data: item, error: catalogError } = await supabase
+      .from(vehicle_id ? "vehicles" : "game_accounts")
+      .select("price_per_day")
+      .eq("id", vehicle_id || game_account_id)
+      .maybeSingle();
+    if (catalogError) throw catalogError;
+    if (!item) return res.status(404).json({ msg: "Item sewa tidak ditemukan." });
+
+    const days = (end - start) / 86_400_000 + 1;
+    const total_price = days * Number(item.price_per_day);
+    if (!Number.isSafeInteger(total_price) || total_price <= 0) {
+      return res.status(400).json({ msg: "Tarif sewa tidak tersedia." });
     }
 
     const booking_code = genBookingCode();
