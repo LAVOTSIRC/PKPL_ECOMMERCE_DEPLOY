@@ -215,7 +215,92 @@ ulang lalu menutup Issue yang sudah terbukti beres.
 
 ## v1.0-iter3 (Iterasi 3)
 
-_Belum dirilis._
+**Tanggal rilis:** 8 Desember 2026
+**Fokus:** Alur checkout QRIS, riwayat pesanan, panel admin, dan uji keamanan dasar.
+
+### Ringkasan
+
+Iterasi 3 melengkapi alur transaksi: checkout mengarah ke pembayaran QRIS,
+status pesanan dapat diperbarui, riwayat pesanan tampil, dan admin dapat
+memverifikasi pembayaran dari tab Log Pesanan. Relasi pesanan juga tidak lagi
+bergantung pada join foreign key PostgREST sehingga Issue #5 dapat dihindari.
+Seluruh Pull Request Iterasi 3 sudah digabung ke `main` sebelum tag ini dibuat.
+
+### Perubahan
+
+1. **Alur checkout QRIS dan riwayat pesanan**
+   - Halaman checkout → pembayaran QRIS → riwayat pesanan disambungkan.
+   - Kode booking unik, status `pending`/`paid`, dan kepemilikan pesanan
+     diperiksa di backend.
+   - `GET /api/bookings/me` dan `GET /api/bookings/all` memuat data relasi
+     secara terpisah (bukan join PostgREST) agar tidak kena `PGRST200`.
+2. **Validasi form dan kalender tanggal**
+   - Menambahkan `DatePickerField.jsx` dan `dateUtils.js`.
+   - Form sewa menolak tanggal/lokasi kosong dan tanggal selesai sebelum
+     tanggal mulai.
+3. **Panel admin**
+   - Pesanan yang baru dibayar muncul di tab Log Pesanan.
+   - Admin dapat menekan "Tandai Lunas" untuk memverifikasi pembayaran QRIS.
+4. **Uji keamanan dasar dan regresi**
+   - Menambahkan `backend/tests/security-iter3.test.mjs` (19 pengujian).
+   - Mendokumentasikan hasil di `docs/qa-iterasi-3/keamanan.md`.
+
+### Pull Request Iterasi 3
+
+| PR | Judul | Penulis | Review | Status |
+|----|-------|---------|--------|--------|
+| #22 | feat: implement iteration 3 checkout QRIS and order history flow | M. Abid Alfakhri Seniawan | Approved | Merged |
+| #23 | feat: improve admin booking logs and payment verification | Rekhi Wirya Adjie | Approved | Merged |
+| #24 | feat: perbaiki tampilan form sewa, kalender tanggal, dan alur checkout pembayaran | Rendy Januarta Simarmata | Belum ada review tercatat | Merged |
+
+### Hasil Uji Keamanan Dasar
+
+Perintah: `cd SatwaRentall/backend && node --test tests/security-iter3.test.mjs`
+
+| Keterangan | Jumlah |
+|------------|--------|
+| Total pengujian | 19 |
+| Lulus | 19 |
+| Gagal | 0 |
+
+Cakupan: hash password bcrypt, login tidak membocorkan password, token palsu,
+proteksi endpoint admin, akses/bayar pesanan user lain, status pembayaran ilegal,
+input SQL injection/XSS/body kosong, serta regresi Issue #6–#10.
+
+Temuan baru:
+
+| Issue | Judul | Keparahan |
+|-------|-------|-----------|
+| #25 | Guard halaman `/admin` bisa dilewati dengan mengubah role di localStorage | Sedang |
+| #26 | Username dan password tidak punya batas panjang maksimum | Rendah |
+
+Issue yang sudah diverifikasi beres dan ditutup: **#6, #7, #8, #9, #10**.
+
+Sisa Issue setelah Iterasi 3: **#5 (Kritis), #11 (Tinggi), #13 (Sedang),
+#25 (Sedang), #12 (Rendah), #26 (Rendah)**.
+
+Catatan: temuan #25 tidak membocorkan data karena seluruh endpoint admin tetap
+membalas **403** untuk token user biasa. Skenario `TC-01` s.d. `TC-06`
+dijalankan terpisah oleh T. M. Deryal Rasky dan dilampirkan pada laporan QA.
+
+### Audit Format Commit & Pull Request (tugas QA)
+
+- **Commit:** commit fitur Iterasi 3 memakai awalan `feat:`. Satu commit
+  `fix : form pesanan dan pembayaran` memakai spasi sebelum titik dua
+  (seharusnya `fix: ...`), dan satu commit `docs:` (README) di-push langsung
+  ke `main` tanpa PR.
+- **PR:** ketiga judul PR sudah memakai awalan `feat:`. PR #24 digabung tanpa
+  review tercatat.
+- **Kesimpulan:** format judul PR Iterasi 3 sudah konsisten, tetapi review
+  PR #24 dan commit langsung ke `main` perlu dihindari pada Iterasi 4.
+
+### Rencana Iterasi 4
+
+- Menutup Issue #5 (Kritis) dan #11 (Tinggi) sampai 0 bug Kritis/Tinggi.
+- Menutup temuan #25 dan #26 bila memungkinkan.
+- Menjalankan uji regresi Iterasi 1–3.
+- Mengukur 3 metrik kualitas (sisa bug, persentase uji lulus, waktu muat
+  halaman < 2 detik) dan membuat tag `v1.0-final`.
 
 ---
 
