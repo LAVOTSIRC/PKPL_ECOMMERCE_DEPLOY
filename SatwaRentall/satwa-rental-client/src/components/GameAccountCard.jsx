@@ -1,63 +1,59 @@
-import React from "react";
+import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+const FALLBACK_IMAGE = "https://placehold.co/800x500/292524/f59e0b?text=Akun+Game+SatwaRentall";
+
+function formatRupiah(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? `Rp ${amount.toLocaleString("id-ID")}` : "Harga belum tersedia";
+}
+
+function formatSpecification(item) {
+  if (item == null) return "";
+  if (typeof item === "string" || typeof item === "number") return String(item);
+  if (typeof item === "object") {
+    if (item.key && item.value != null) return `${item.key}: ${item.value}`;
+    if (item.label && item.value != null) return `${item.label}: ${item.value}`;
+    return Object.entries(item).map(([key, value]) => `${key}: ${value}`).join(" · ");
+  }
+  return "";
+}
+
 export default function GameAccountCard({ account }) {
-  const nav = useNavigate();
-
-  const handleSewa = () => {
-    nav(`/game-accounts/${account.id}`);
-  };
-
-  // Count images
-  const imageCount = 1 + (Array.isArray(account.images) ? account.images.length : 0);
+  const navigate = useNavigate();
+  const [imageSrc, setImageSrc] = useState(account.image_url || FALLBACK_IMAGE);
+  const name = account.name ?? account.nama ?? "Akun Game";
+  const game = account.game ?? "Game lainnya";
+  const specifications = (Array.isArray(account.specification) ? account.specification : Array.isArray(account.spesifikasi) ? account.spesifikasi : [])
+    .map(formatSpecification).filter(Boolean);
+  const imageCount = Math.max(1, (Array.isArray(account.images) ? account.images.length : 0) + 1);
 
   return (
-    <div className="bg-stone-800 shadow-[0_4px_20px_rgba(0,0,0,0.3)] rounded-3xl overflow-hidden hover:shadow-[0_8px_30px_rgba(217,119,6,0.15)] transition transform hover:-translate-y-2 border border-stone-700">
-      <div className="relative overflow-hidden">
-        <img
-          src={account.image_url || "https://placehold.co/400x250/1a1a2e/e94560?text=Game+Account"}
-          alt={account.name}
-          className="w-full h-56 object-cover bg-stone-900"
-        />
-        <span className="absolute top-3 right-3 bg-orange-600 text-stone-100 text-xs font-bold px-3 py-1 rounded-full shadow-md border border-orange-500/50">
-          {account.game}
-        </span>
-        {imageCount > 1 && (
-          <span className="absolute bottom-3 left-3 bg-black/60 backdrop-blur-sm text-white text-xs px-2.5 py-1 rounded-full flex items-center gap-1">
-            🖼️ {imageCount} foto
-          </span>
-        )}
+    <article className="flex h-full flex-col overflow-hidden rounded-2xl border border-stone-700 bg-stone-800 shadow-lg transition duration-300 hover:-translate-y-1 hover:border-amber-600/60 hover:shadow-xl">
+      <div className="relative overflow-hidden bg-stone-900">
+        <img src={imageSrc || FALLBACK_IMAGE} alt={name} loading="lazy" onError={() => setImageSrc(FALLBACK_IMAGE)} className="h-56 w-full object-cover transition duration-500 hover:scale-105" />
+        <span className="absolute left-3 top-3 rounded-full border border-amber-500/30 bg-stone-950/80 px-3 py-1 text-xs font-semibold text-amber-300">{game}</span>
+        {imageCount > 1 && <span className="absolute bottom-3 right-3 rounded-full bg-black/70 px-2.5 py-1 text-xs text-white">{imageCount} foto</span>}
       </div>
 
-      <div className="p-6">
-        <h4 className="text-xl font-bold text-stone-100">{account.name}</h4>
-        <p className="text-stone-400 text-sm mb-3">{account.description || account.game}</p>
+      <div className="flex flex-1 flex-col p-5">
+        <h2 className="line-clamp-1 text-xl font-bold text-stone-100" title={name}>{name}</h2>
+        <p className="mt-2 line-clamp-2 min-h-10 text-sm text-stone-400">{account.description || account.deskripsi || `Akun ${game}`}</p>
+        <p className="mt-3 text-lg font-extrabold text-amber-400">{formatRupiah(account.price_per_day ?? account.harga)}<span className="ml-1 text-xs font-medium text-stone-400">/ hari</span></p>
 
-        <p className="text-amber-500 font-extrabold mb-4 text-xl">
-          Rp {Number(account.price_per_day).toLocaleString()}/hari
-        </p>
+        <div className="mt-4 min-h-20 flex-1">
+          {specifications.length > 0 ? (
+            <ul className="space-y-2 text-sm text-stone-300">
+              {specifications.slice(0, 3).map((specification, index) => <li key={`${index}-${specification}`} className="flex gap-2"><span className="text-amber-500">•</span><span className="line-clamp-2">{specification}</span></li>)}
+              {specifications.length > 3 && <li className="text-xs text-amber-400">+{specifications.length - 3} spesifikasi lainnya</li>}
+            </ul>
+          ) : <p className="text-sm text-stone-500">Belum ada spesifikasi tambahan.</p>}
+        </div>
 
-        {Array.isArray(account.specification) && account.specification.length > 0 && (
-          <ul className="mb-6 text-sm text-stone-400 space-y-1.5 font-medium">
-            {account.specification.slice(0, 3).map((sp, i) => (
-              <li key={i} className="flex gap-2">
-                <span>•</span>
-                <span>{sp}</span>
-              </li>
-            ))}
-            {account.specification.length > 3 && (
-              <li className="text-amber-500/70 text-xs">+{account.specification.length - 3} lainnya...</li>
-            )}
-          </ul>
-        )}
-
-        <button
-          onClick={handleSewa}
-          className="w-full bg-amber-600 text-stone-900 font-bold py-3 rounded-xl hover:bg-amber-500 transition shadow-lg"
-        >
-          Sewa Sekarang
+        <button type="button" onClick={() => navigate(`/game-accounts/${account.id}`)} className="mt-5 w-full rounded-xl bg-amber-600 px-4 py-3 font-bold text-stone-950 transition hover:bg-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-300 focus:ring-offset-2 focus:ring-offset-stone-800">
+          Lihat Detail & Sewa
         </button>
       </div>
-    </div>
+    </article>
   );
 }
