@@ -2,45 +2,109 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import supabase from "../config/supabase.js";
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function isNonEmptyString(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
 export async function register(req, res) {
-  const { username, email, password } = req.body;
+  try {
+    const { username, email, password } = req.body || {};
 
-  const hashed = await bcrypt.hash(password, 10);
+    if (!isNonEmptyString(username) || !isNonEmptyString(email) || !isNonEmptyString(password)) {
+      return res.status(400).json({ msg: "Username, email, and password are required" });
+    }
 
-  const { error } = await supabase.from("users").insert([
-    { username, email, password: hashed, role: "user" }
-  ]);
+    const cleanUsername = username.trim();
+    const cleanEmail = email.trim().toLowerCase();
 
-  if (error) return res.status(400).json({ msg: error.message });
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      return res.status(400).json({ msg: "Invalid email format" });
+    }
 
-  return res.json({ msg: "Registered successfully" });
+    if (password.length < 6) {
+      return res.status(400).json({ msg: "Password must be at least 6 characters" });
+    }
+
+    const { data: existingUser, error: checkError } = await supabase
+      .from("users")
+      .select("id")
+      .eq("email", cleanEmail)
+      .maybeSingle();
+
+    if (checkError) {
+      return res.status(500).json({ msg: checkError.message });
+    }
+
+    if (existingUser) {
+      return res.status(409).json({ msg: "Email already registered" });
+    }
+
+    const hashed = await bcrypt.hash(password, 10);
+
+    const { error } = await supabase.from("users").insert([
+      { username: cleanUsername, email: cleanEmail, password: hashed, role: "user" }
+    ]);
+
+    if (error) return res.status(400).json({ msg: error.message });
+
+    return res.status(201).json({ msg: "Registered successfully" });
+  } catch (err) {
+    console.error("register error:", err);
+    return res.status(500).json({ msg: "Server error" });
+  }
 }
 
 export async function login(req, res) {
-  const { email, password } = req.body;
+  try {
+    const { email, password } = req.body || {};
 
-  const { data: user, error } = await supabase
-    .from("users")
-    .select("*")
-    .eq("email", email)
-    .single();
-
-  if (error || !user)
-    return res.status(400).json({ msg: "Invalid email or password" });
-
-  const match = await bcrypt.compare(password, user.password);
-  if (!match) return res.status(400).json({ msg: "Invalid email or password" });
-
-  // 🔥 TOKEN SEKARANG MEMBAWA ROLE
-  const token = jwt.sign(
-    { id: user.id, role: user.role },
-    process.env.JWT_SECRET,
-    {
-      expiresIn: "30d",
+    if (!isNonEmptyString(email) || !isNonEmptyString(password)) {
+      return res.status(400).json({ msg: "Email and password are required" });
     }
-  );
 
-  delete user.password;
+    const trimmedEmail = email.trim();
+    const cleanEmail = trimmedEmail.toLowerCase();
 
-  return res.json({ msg: "Login success", user, token });
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      return res.status(400).json({ msg: "Invalid email format" });
+    }
+
+    let { data: user, error } = await supabase
+      .from("users")
+      .select("*")
+      .eq("email", cleanEmail)
+      .maybeSingle();
+
+    if (!user && !error && trimmedEmail !== cleanEmail) {
+      ({ data: user, error } = await supabase
+        .from("users")
+        .select("*")
+        .eq("email", trimmedEmail)
+        .maybeSingle());
+    }
+
+    if (error || !user)
+      return res.status(400).json({ msg: "Invalid email or password" });
+
+    const match = await bcrypt.compare(password, user.password);
+    if (!match) return res.status(400).json({ msg: "Invalid email or password" });
+
+    // 🔥 TOKEN SEKARANG MEMBAWA ROLE
+    const token = jwt.sign(
+      { id: user.id, role: user.role },
+      process.env.JWT_SECRET,
+      {
+        expiresIn: "30d",
+      }
+    );
+
+    delete user.password;
+
+    return res.json({ msg: "Login success", user, token });
+  } catch (err) {
+    console.error("login error:", err);
+    return res.status(500).json({ msg: "Server error" });
+  }
 }
